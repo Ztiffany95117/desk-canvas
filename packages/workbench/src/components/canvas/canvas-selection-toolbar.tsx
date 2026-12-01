@@ -19,6 +19,13 @@ export function CanvasSelectionToolbar({ nodes, viewport, showToolbar }: { nodes
     const width = (bounds.right - bounds.left) * viewport.k + SELECTION_PAD * 2;
     const height = (bounds.bottom - bounds.top) * viewport.k + SELECTION_PAD * 2;
     const showActions = showToolbar && (items.length > 0);
+    // 选区贴顶时工具条改放下方并夹在视口内，避免盖住被选中的内容。
+    const center = left + width / 2;
+    const half = 190;
+    const viewportWidth = typeof window === "undefined" ? center : window.innerWidth;
+    const toolbarLeft = Math.min(Math.max(center, half), Math.max(viewportWidth - half, half));
+    const placeAbove = top > 96;
+    const toolbarTop = placeAbove ? top - 10 : top + height + 10;
 
     return (
         <>
@@ -40,8 +47,8 @@ export function CanvasSelectionToolbar({ nodes, viewport, showToolbar }: { nodes
             </svg>
             {showActions ? (
                 <div
-                    className="absolute z-[70] flex h-12 -translate-x-1/2 -translate-y-full items-center overflow-visible rounded-[18px] border text-[15px] shadow-[0_8px_28px_rgba(15,23,42,.12)]"
-                    style={{ left: left + width / 2, top: top - 8, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.item }}
+                    className="absolute z-[70] flex h-12 items-center overflow-visible rounded-[18px] border text-[15px] shadow-[0_8px_28px_rgba(15,23,42,.12)]"
+                    style={{ left: toolbarLeft, top: toolbarTop, transform: placeAbove ? "translate(-50%, -100%)" : "translate(-50%, 0)", background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.item }}
                     onMouseDown={(event) => event.stopPropagation()}
                     onPointerDown={(event) => event.stopPropagation()}
                 >

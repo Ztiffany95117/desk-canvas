@@ -83,7 +83,7 @@ export function CanvasPluginWidgets({ session }: { session: CanvasSession }) {
                     {item.icon}
                     <span className="truncate">{item.title}</span>
                     <span className="flex-1" />
-                    <button type="button" className="cursor-pointer rounded px-1 text-[14px] leading-none opacity-60 hover:opacity-100" title="收起浮窗"
+                    <button type="button" className="cursor-pointer rounded px-1 text-[14px] leading-none opacity-60 hover:opacity-100" title="收起浮窗（回到左侧面板）"
                         onClick={() => patch(entry.id, { hidden: true })}>×</button>
                 </header>
                 <div className="min-h-0 flex-1 overflow-auto p-2">

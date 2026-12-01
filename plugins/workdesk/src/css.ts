@@ -20,6 +20,9 @@ export const workdeskCss = `
 .wd-label { font-size: 11px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wd-rows { display: flex; flex-direction: column; padding: 0 4px 6px; }
 .wd-row { display: flex; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 6px; cursor: grab; user-select: none; }
+.wd-row .wd-thumb { width: 18px; height: 18px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; color: var(--muted-foreground); }
+.wd-row .wd-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.wd-ghost { position: fixed; z-index: 9999; pointer-events: none; max-width: 220px; padding: 4px 8px; border-radius: 6px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--popover); color: var(--popover-foreground); border: 1px solid var(--border); box-shadow: 0 6px 20px rgba(0,0,0,.28); }
 .wd-row:hover { background: var(--accent); }
 .wd-empty { padding: 14px 8px; text-align: center; color: var(--muted-foreground); font-size: 12px; }
 .wd-notice { margin: 0 6px 8px; padding: 8px; border-radius: 8px; background: var(--muted); color: var(--muted-foreground); font-size: 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }

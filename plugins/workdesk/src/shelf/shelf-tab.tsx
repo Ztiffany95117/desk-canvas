@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { directoryPicker, dropHandle, entriesOf, formatSize, listChildren, listTree, loadHandle, permission, readFolders, saveHandle, writeFolders, type FolderStatus, type ShelfEntry, type ShelfFolder, type ShelfKind, type ShelfSubfolder } from "./model";
 import { registerFolder, rememberFolder, resolveHandle, writeFiles } from "../folder/model";
 import { SHELF_DROP_EVENT } from "../file/intake";
+import { useShelfDrag } from "./drag";
 
 type Slot = { folder: ShelfFolder; status: FolderStatus; entries: ShelfEntry[]; folders: ShelfSubfolder[]; message?: string; all?: ShelfEntry[] };
 
@@ -59,10 +60,33 @@ function preview(entry: ShelfEntry) {
     window.open(URL.createObjectURL(entry.file), "_blank", "noopener");
 }
 
-function drag(event: React.DragEvent, entry: ShelfEntry) {
-    event.dataTransfer.effectAllowed = "copy";
-    event.dataTransfer.setData("text/plain", entry.name);
-    event.dataTransfer.items.add(entry.file);
+type StartDrag = (event: React.PointerEvent, entry: ShelfEntry) => void;
+
+// 非图片文件统一压成一行：图标 + 文件名 + 扩展名 + 大小，比大卡片省一半以上高度。
+function FileRows({ entries, onStart }: { entries: readonly ShelfEntry[]; onStart: StartDrag }) {
+    return <div className="wd-rows">{entries.map((entry) => <div className="wd-row" key={entry.key} onPointerDown={(event) => onStart(event, entry)} onDoubleClick={() => preview(entry)} title={`拖到画布或文件夹卡片 · ${entry.name}`}>
+        <Thumbnail entry={entry} />
+        <span className="wd-name" title={entry.name}>{entry.name}</span>
+        <span className="wd-ext">{extensionOf(entry.name)}</span>
+        <span className="wd-dim">{formatSize(entry.size)}</span>
+    </div>)}</div>;
+}
+
+function FileCards({ entries, onStart }: { entries: readonly ShelfEntry[]; onStart: StartDrag }) {
+    return <div className="wd-grid">{entries.map((entry) => <div className="wd-card" key={entry.key} onPointerDown={(event) => onStart(event, entry)} onDoubleClick={() => preview(entry)} title={`拖到画布或文件夹卡片 · ${entry.name}`}>
+        <div className="wd-thumb-wrap"><Thumbnail entry={entry} /><span className="wd-ext">{extensionOf(entry.name)}</span></div>
+        <span className="wd-label" title={entry.name}>{entry.name}</span>
+    </div>)}</div>;
+}
+
+// 网格模式只把图片铺成卡片，其余类型一律走紧凑行，避免一堆大空格子。
+function FileList({ entries, mode, onStart }: { entries: readonly ShelfEntry[]; mode: "grid" | "list"; onStart: StartDrag }) {
+    const images = mode === "grid" ? entries.filter((entry) => entry.kind === "image") : [];
+    const others = mode === "grid" ? entries.filter((entry) => entry.kind !== "image") : entries;
+    return <>
+        {!!images.length && <FileCards entries={images} onStart={onStart} />}
+        {!!others.length && <FileRows entries={others} onStart={onStart} />}
+    </>;
 }
 
 function shape(entries: readonly ShelfEntry[], keyword: string, filter: ShelfKind | "all", sort: (typeof SORTS)[number]["value"]): ShelfEntry[] {
@@ -72,7 +96,7 @@ function shape(entries: readonly ShelfEntry[], keyword: string, filter: ShelfKin
 }
 
 // 子文件夹按需展开：点一下才读目录内容，避免一次递归扫全盘。
-function DirNode({ name, path, handle, depth, keyword, filter, sort, mode }: { name: string; path: string; handle: FileSystemDirectoryHandle; depth: number; keyword: string; filter: ShelfKind | "all"; sort: (typeof SORTS)[number]["value"]; mode: "grid" | "list" }) {
+function DirNode({ name, path, handle, depth, keyword, filter, sort, mode, onStart }: { name: string; path: string; handle: FileSystemDirectoryHandle; depth: number; keyword: string; filter: ShelfKind | "all"; sort: (typeof SORTS)[number]["value"]; mode: "grid" | "list"; onStart: StartDrag }) {
     const [open, setOpen] = useState(false);
     const [kids, setKids] = useState<{ folders: ShelfSubfolder[]; files: ShelfEntry[] }>();
     const [busy, setBusy] = useState(false);
@@ -94,19 +118,9 @@ function DirNode({ name, path, handle, depth, keyword, filter, sort, mode }: { n
         </button>
         {open ? <div className="wd-dir-body">
             {!kids && busy ? <p className="wd-empty">正在读取…</p> : null}
-            {kids && depth < 3 ? kids.folders.map((folder) => <DirNode key={folder.path} name={folder.name} path={`${path}/${folder.name}`} handle={folder.handle} depth={depth + 1} keyword={keyword} filter={filter} sort={sort} mode={mode} />) : null}
+            {kids && depth < 3 ? kids.folders.map((folder) => <DirNode key={folder.path} name={folder.name} path={`${path}/${folder.name}`} handle={folder.handle} depth={depth + 1} keyword={keyword} filter={filter} sort={sort} mode={mode} onStart={onStart} />) : null}
             {kids && !files.length && !kids.folders.length ? <p className="wd-empty">空文件夹</p> : null}
-            {!!files.length && (mode === "grid"
-                ? <div className="wd-grid">{files.map((entry) => <div className="wd-card" key={entry.key} draggable onDragStart={(event) => drag(event, entry)} onDoubleClick={() => preview(entry)} title="拖到画布或文件夹卡片">
-                    <div className="wd-thumb-wrap"><Thumbnail entry={entry} /><span className="wd-ext">{extensionOf(entry.name)}</span></div>
-                    <span className="wd-label" title={entry.name}>{entry.name}</span>
-                </div>)}</div>
-                : <div className="wd-rows">{files.map((entry) => <div className="wd-row" key={entry.key} draggable onDragStart={(event) => drag(event, entry)} onDoubleClick={() => preview(entry)} title="拖到画布或文件夹卡片">
-                    <KindIcon entry={entry} />
-                    <span className="wd-name">{entry.name}</span>
-                    <span className="wd-ext">{extensionOf(entry.name)}</span>
-                    <span className="wd-dim">{formatSize(entry.size)}</span>
-                </div>)}</div>)}
+            {!!files.length && <FileList entries={files} mode={mode} onStart={onStart} />}
         </div> : null}
     </div>;
 }
@@ -120,6 +134,7 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
     const [loading, setLoading] = useState(true);
     const input = useRef<HTMLInputElement>(null);
     const slotsRef = useRef<Slot[]>([]);
+    const { start } = useShelfDrag();
 
     useEffect(() => { slotsRef.current = slots; }, [slots]);
 
@@ -280,19 +295,9 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
                 {!folder.collapsed && status === "auth" && <div className="wd-notice"><span>浏览器需要你重新允许访问这个文件夹。</span><Button size="xs" variant="outline" onClick={() => void load(folder, true)}>允许访问</Button></div>}
                 {!folder.collapsed && status === "missing" && <div className="wd-notice"><span>这个文件夹的访问记录已丢失，请重新添加。</span><Button size="xs" variant="outline" onClick={() => void remove(folder.id)}>移除</Button></div>}
                 {!folder.collapsed && status === "error" && <div className="wd-notice"><span>读取失败：{message}</span><Button size="xs" variant="outline" onClick={() => void load(folder, true)}>重试</Button></div>}
-                {!folder.collapsed && status === "ready" && !all && folders.map((child) => <DirNode key={child.path} name={child.name} path={`${folder.name}/${child.name}`} handle={child.handle} depth={0} keyword={search.trim().toLowerCase()} filter={filter} sort={sort} mode={mode} />)}
+                {!folder.collapsed && status === "ready" && !all && folders.map((child) => <DirNode key={child.path} name={child.name} path={`${folder.name}/${child.name}`} handle={child.handle} depth={0} keyword={search.trim().toLowerCase()} filter={filter} sort={sort} mode={mode} onStart={start} />)}
                 {!folder.collapsed && status === "ready" && !entries.length && !all && !folders.length && <p className="wd-empty">这里没有文件，也没有子文件夹</p>}
-                {!folder.collapsed && status === "ready" && !!entries.length && (mode === "grid"
-                    ? <div className="wd-grid">{entries.map((entry) => <div className="wd-card" key={entry.key} draggable onDragStart={(event) => drag(event, entry)} onDoubleClick={() => preview(entry)} title="拖到画布或文件夹卡片">
-                        <div className="wd-thumb-wrap"><Thumbnail entry={entry} /><span className="wd-ext">{extensionOf(entry.name)}</span></div>
-                        <span className="wd-label" title={entry.name}>{entry.name}</span>
-                    </div>)}</div>
-                    : <div className="wd-rows">{entries.map((entry) => <div className="wd-row" key={entry.key} draggable onDragStart={(event) => drag(event, entry)} onDoubleClick={() => preview(entry)} title="拖到画布或文件夹卡片">
-                        <KindIcon entry={entry} />
-                        <span className="wd-name">{entry.name}</span>
-                        <span className="wd-ext">{extensionOf(entry.name)}</span>
-                        <span className="wd-dim">{formatSize(entry.size)}</span>
-                    </div>)}</div>)}
+                {!folder.collapsed && status === "ready" && !!entries.length && <FileList entries={entries} mode={mode} onStart={start} />}
             </section>; })}
         </div>
         {!!slots.length && <div className="wd-dim">共 {files} 个文件 · 双击预览 · 任意文件都能拖到画布或文件夹卡片 · 文件夹可直接拖进来</div>}
