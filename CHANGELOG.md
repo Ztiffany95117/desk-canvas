@@ -8,6 +8,7 @@
 + [调整] 个人版：仓库地址、镜像名与 npm 包名改为 `Ztiffany95117/desk-canvas`（CLI 命令仍为 `infinite-canvas`）。
 + [调整] 个人版：移除外部插件市场入口与下载源设置，保留按 .tgz 地址安装、上传插件包与本地插件重新加载。
 + [调整] 个人版：移除赞助商渠道预设与相关推广资源。
++ [调整] README 与文档首页的效果图改为仓库内图片（`docs/screenshots/`、`apps/docs/public/screenshots/`），不再依赖外部图床。
 
 ## v1.0.0 - 2026-11-24
 

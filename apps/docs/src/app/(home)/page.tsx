@@ -7,19 +7,19 @@ const githubUrl = `https://github.com/${gitConfig.user}/${gitConfig.repo}`;
 
 const previewImages = [
   {
-    src: 'https://i.ibb.co/TDFvGWDT/image.png',
+    src: '/screenshots/screenshot-01.png',
     title: '画布编排',
   },
   {
-    src: 'https://i.ibb.co/zVwJq3YS/image.png',
+    src: '/screenshots/screenshot-02.png',
     title: '图片生成',
   },
   {
-    src: 'https://i.ibb.co/PvY3qhhK/image.png',
+    src: '/screenshots/screenshot-03.png',
     title: '参考图编辑',
   },
   {
-    src: 'https://i.ibb.co/7D04LwN/image.png',
+    src: '/screenshots/screenshot-04.png',
     title: '节点工作流',
   },
 ];

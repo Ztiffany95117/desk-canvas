@@ -95,20 +95,20 @@ docker compose up -d
 
 <table width="100%">
   <tr>
-    <td width="50%"><img src="https://i.ibb.co/TDFvGWDT/image.png" alt="image" border="0"></td>
-    <td width="50%"><img src="https://i.ibb.co/zVwJq3YS/image.png" alt="image" border="0"></td>
+    <td width="50%"><img src="docs/screenshots/screenshot-01.png" alt="无限画布界面预览 1" border="0"></td>
+    <td width="50%"><img src="docs/screenshots/screenshot-02.png" alt="无限画布界面预览 2" border="0"></td>
   </tr>
   <tr>
-    <td width="50%"><img src="https://i.ibb.co/PvY3qhhK/image.png" alt="image" border="0"></td>
-    <td width="50%"><img src="https://i.ibb.co/7D04LwN/image.png" alt="image" border="0"></td>
+    <td width="50%"><img src="docs/screenshots/screenshot-03.png" alt="无限画布界面预览 3" border="0"></td>
+    <td width="50%"><img src="docs/screenshots/screenshot-04.png" alt="无限画布界面预览 4" border="0"></td>
   </tr>
   <tr>
-    <td width="50%"><img src="https://i.ibb.co/bj30FtS5/5.png" alt="5" border="0"></td>
-    <td width="50%"><img src="https://i.ibb.co/hxRvjw51/image.png" alt="image" border="0"></td>
+    <td width="50%"><img src="docs/screenshots/screenshot-05.png" alt="画布预览" border="0"></td>
+    <td width="50%"><img src="docs/screenshots/screenshot-06.png" alt="无限画布界面预览 6" border="0"></td>
   </tr>
   <tr>
-    <td width="50%"><img src="https://i.ibb.co/jkWsF8q1/image.png" alt="image" border="0"></td>
-    <td width="50%"><img src="https://i.ibb.co/XrnfXHx7/image.png" alt="image" border="0"></td>
+    <td width="50%"><img src="docs/screenshots/screenshot-07.png" alt="无限画布界面预览 7" border="0"></td>
+    <td width="50%"><img src="docs/screenshots/screenshot-08.png" alt="无限画布界面预览 8" border="0"></td>
   </tr>
 </table>
 
