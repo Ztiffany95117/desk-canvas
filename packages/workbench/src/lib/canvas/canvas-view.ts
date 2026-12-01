@@ -38,7 +38,7 @@ export function createCanvasView(session: CanvasSession, container: { readonly c
     const controller = new AbortController();
     const signal = AbortSignal.any([session.signal, controller.signal]);
     const scope: ScopeBinding = bindCanvasScope(Object.freeze({ ...workspaceBinding, kind: "project", projectId: session.projectId, signal }), session.signal);
-    let snapshot: CanvasViewSnapshot = Object.freeze({ tool: "pan", miniMapOpen: false });
+    let snapshot: CanvasViewSnapshot = Object.freeze({ tool: "select", miniMapOpen: false });
     const listeners = new Set<() => void>();
     let hover: { owner: object; nodeId: string } | null = null;
     let animation: { nodeId: string; controller: AbortController } | null = null;

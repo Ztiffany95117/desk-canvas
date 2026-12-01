@@ -7,7 +7,7 @@ import { RadioGroup } from "radix-ui";
 import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
 import { toast } from "sonner";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
-import { CircleDot, Grid2x2, Info, Moon, Square, Sun } from "lucide-react";
+import { CircleDot, Grid2x2, Info, Moon, PenLine, Square, Sun } from "lucide-react";
 
 import { canvasThemes, type CanvasBackgroundMode, type CanvasColorTheme } from "@workbench/lib/canvas-theme";
 import type { CanvasSession } from "@workbench/lib/canvas/canvas-session";
@@ -17,6 +17,8 @@ import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { AnimatedThemeToggler } from "@workbench/components/ui/animated-theme-toggler";
 import { useCanvasToolbar, type CanvasToolbarPanel } from "@workbench/components/canvas/use-canvas-toolbar";
+import { useCanvasSidePanelStore } from "@workbench/stores/use-canvas-side-panel-store";
+import { resolveCanvasSideTabs } from "@workbench/lib/plugins/canvas-side-tabs";
 
 const backgroundOptions = [
     { value: "dots", label: "点", Icon: CircleDot },
@@ -45,6 +47,16 @@ export function CanvasToolbar({ session, view }: { session: CanvasSession; view:
         if (!view.scope.signal.aborted && !(error instanceof PluginError && ["PLUGIN_INACTIVE", "PLUGIN_SCOPE_CLOSED", "PLUGIN_PROJECT_CHANGED"].includes(error.code))) toast.error("暂时无法保存画布外观，请重试。", workbenchMessageOptions.error);
     };
 
+    // 批注入口：跳到提供「批注」面板的插件标签（workdesk:annotations），已打开时再点则收起。
+    const openAnnotations = () => {
+        const state = useCanvasSidePanelStore.getState();
+        const { tabs } = resolveCanvasSideTabs(state.selectedTab);
+        const match = tabs.find(({ item, entry }) => entry.id.endsWith(":annotations") && !item.hidden);
+        if (!match) return;
+        if (state.panelOpen && state.selectedTab === match.entry.id) state.closePanel();
+        else state.openTab(match.entry.id);
+    };
+
     // Close extension-node and canvas-appearance popovers when clicking outside the toolbar and its panels.
     useEffect(() => {
         if (!panel) return;
@@ -63,6 +75,19 @@ export function CanvasToolbar({ session, view }: { session: CanvasSession; view:
         <div ref={rootRef} className="pointer-events-none absolute bottom-5 z-50 flex justify-center" style={{ left: 300, right: 16 }} data-canvas-bottom-toolbar>
             <div className="thin-scrollbar pointer-events-auto flex h-14 max-w-full items-center gap-1 overflow-x-auto rounded-xl border px-2 shadow-lg backdrop-blur [&>*]:shrink-0" style={dockStyle}>
                 <CanvasToolbarContent target={{ location: "canvas.toolbar" }} items={[]} showLabels={false} />
+                <div role="separator" className="mx-1 h-6 w-px shrink-0" style={{ background: theme.toolbar.border }} />
+                <button
+                    type="button"
+                    data-canvas-action="builtin:annotations"
+                    aria-label="批注"
+                    title="批注"
+                    onClick={openAnnotations}
+                    className="inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs transition hover:bg-black/5 dark:hover:bg-white/10 [&_svg]:size-4"
+                    style={{ color: theme.toolbar.item }}
+                >
+                    <PenLine />
+                    <span>批注</span>
+                </button>
             </div>
 
             {panel === "extensions" ? (

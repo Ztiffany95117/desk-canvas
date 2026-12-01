@@ -1,11 +1,27 @@
 import { useEffect, useMemo, useRef } from "react";
+import { canvasImportMedia } from "@infinite-canvas/plugin-sdk/builtin";
 import type { CanvasOverlayView, PluginContext } from "@infinite-canvas/plugin-sdk";
-import { FILE_NODE } from "../folder/model";
+import { FILE_NODE, resolveHandle, writeFiles } from "../folder/model";
 import { isMediaFile, storeIncomingFile } from "./model";
 
 type AddNodeOp = { type: "add_node"; node: { id: string; type: string; title: string; position: { x: number; y: number }; width: number; height: number; metadata: Record<string, unknown> } };
+type HandleItem = DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> };
 
-// 画布空白处接收任意类型文件：媒体交给宿主，其他类型存进插件存储并生成文件节点。
+/** 置物架拖入事件名：置物架自己监听，负责把文件/目录收进分区。 */
+export const SHELF_DROP_EVENT = "workdesk:shelf-drop";
+
+async function directoryOf(item: DataTransferItem): Promise<FileSystemDirectoryHandle | null> {
+    const read = (item as HandleItem).getAsFileSystemHandle;
+    if (typeof read !== "function") return null;
+    try {
+        const handle = await read.call(item);
+        return handle && handle.kind === "directory" ? handle as FileSystemDirectoryHandle : null;
+    } catch {
+        return null;
+    }
+}
+
+// 统一拖入管线：先按落点分流（文件夹卡片 / 置物架 / 画布），再决定写盘或建节点。
 export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: CanvasOverlayView }) {
     const canvas = useMemo(() => ctx.canvas(), [ctx]);
     const anchor = useRef<HTMLDivElement>(null);
@@ -17,23 +33,63 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
             if (!rect) return { x: 0, y: 0 };
             return { x: (clientX - rect.left) / zoom, y: (clientY - rect.top) / zoom };
         };
-        const insideNode = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest("[data-node-id]"));
+        const targetOf = (event: DragEvent) => event.target instanceof Element ? event.target : null;
 
         const onDragOver = (event: DragEvent) => {
-            if (!event.dataTransfer || insideNode(event.target)) return;
-            if (![...event.dataTransfer.types].includes("Files")) return;
+            const types = event.dataTransfer ? [...event.dataTransfer.types] : [];
+            if (!types.includes("Files")) return;
             event.preventDefault();
+            if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
         };
 
         const onDrop = (event: DragEvent) => {
-            const files = [...(event.dataTransfer?.files ?? [])];
-            if (files.length === 0 || insideNode(event.target)) return;
-            const rest = files.filter((file) => !isMediaFile(file));
-            if (rest.length === 0) return;
+            const transfer = event.dataTransfer;
+            if (!transfer) return;
+            const types = [...transfer.types];
+            const files = [...transfer.files];
+            const items = [...transfer.items];
+            if (!types.includes("Files") && files.length === 0) return;
             event.preventDefault();
             event.stopPropagation();
-            const origin = worldOf(event.clientX, event.clientY);
+
+            const target = targetOf(event);
+            const folderElement = target?.closest("[data-workdesk-folder]");
+            const shelfElement = target?.closest("[data-workdesk-shelf]");
+
             void (async () => {
+                const dirs: FileSystemDirectoryHandle[] = [];
+                for (const item of items) {
+                    if (item.kind !== "file") continue;
+                    const dir = await directoryOf(item);
+                    if (dir) dirs.push(dir);
+                }
+                if (shelfElement) {
+                    window.dispatchEvent(new CustomEvent(SHELF_DROP_EVENT, { detail: { files, dirs, folderId: shelfElement.getAttribute("data-shelf-folder") } }));
+                    return;
+                }
+                if (folderElement) {
+                    const folderId = folderElement.getAttribute("data-workdesk-folder");
+                    if (folderId) {
+                        const resolved = await resolveHandle(folderId, "readwrite", true);
+                        if (!resolved.ok) throw new Error("文件夹授权已失效，请重新授权");
+                        if (files.length > 0) await writeFiles(resolved.handle, files);
+                    }
+                    return;
+                }
+
+                const origin = worldOf(event.clientX, event.clientY);
+                const media = files.filter((file) => isMediaFile(file));
+                const rest = files.filter((file) => !isMediaFile(file));
+                if (media.length > 0) {
+                    try {
+                        await ctx.commands.execute(canvasImportMedia, { files: media, position: origin }, { scope: ctx.scope, signal: ctx.signal });
+                    } catch (mediaError) {
+                        // 媒体解码失败时退化成文件节点，至少不丢文件。
+                        const info = mediaError as { code?: string; message?: string };
+                        console.warn("[workdesk] 媒体导入失败，改为文件节点", info?.code ?? "", info?.message ?? "");
+                        rest.push(...media);
+                    }
+                }
                 const ops: AddNodeOp[] = [];
                 for (let index = 0; index < rest.length; index += 1) {
                     const file = rest[index];
@@ -51,10 +107,10 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
                         },
                     });
                 }
-                await canvas.transact(ops);
+                if (ops.length > 0) await canvas.transact(ops);
             })().catch((error) => {
-                const cause = (error as { cause?: { issues?: unknown } }).cause;
-                console.error("[workdesk] 接收文件失败", JSON.stringify(cause?.issues ?? cause ?? String(error)).slice(0, 1200));
+                const info = error as { code?: string; message?: string; cause?: { issues?: unknown } };
+                console.error("[workdesk] 接收文件失败", info?.code ?? "", info?.message ?? String(error), JSON.stringify(info?.cause?.issues ?? "").slice(0, 400));
             });
         };
 

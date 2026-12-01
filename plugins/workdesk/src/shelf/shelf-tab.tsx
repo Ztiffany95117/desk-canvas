@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AudioLines, ChevronDown, ChevronRight, File as FileIcon, FileText, FolderPlus, ImageIcon, LoaderCircle, RefreshCw, ShieldAlert, Trash2, Video } from "lucide-react";
+import { AudioLines, ChevronDown, ChevronRight, File as FileIcon, FileText, Folder as FolderIcon, FolderPlus, FolderTree, ImageIcon, LoaderCircle, RefreshCw, ShieldAlert, Trash2, Video } from "lucide-react";
 import type { PluginContext } from "@infinite-canvas/plugin-sdk";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@infinite-canvas/plugin-sdk/ui/select";
-import { directoryPicker, dropHandle, entriesOf, formatSize, listDirectory, loadHandle, permission, readFolders, saveHandle, writeFolders, type FolderStatus, type ShelfEntry, type ShelfFolder, type ShelfKind } from "./model";
+import { directoryPicker, dropHandle, entriesOf, formatSize, listChildren, listTree, loadHandle, permission, readFolders, saveHandle, writeFolders, type FolderStatus, type ShelfEntry, type ShelfFolder, type ShelfKind, type ShelfSubfolder } from "./model";
+import { registerFolder, rememberFolder, resolveHandle, writeFiles } from "../folder/model";
+import { SHELF_DROP_EVENT } from "../file/intake";
 
-type Slot = { folder: ShelfFolder; status: FolderStatus; entries: ShelfEntry[]; message?: string };
+type Slot = { folder: ShelfFolder; status: FolderStatus; entries: ShelfEntry[]; folders: ShelfSubfolder[]; message?: string; all?: ShelfEntry[] };
 
 const FILTERS: { value: ShelfKind | "all"; label: string }[] = [
     { value: "all", label: "全部" },
@@ -28,8 +30,9 @@ const COMPARATORS = {
     size: (a: ShelfEntry, b: ShelfEntry) => b.size - a.size,
 };
 
-function importable(entry: ShelfEntry) {
-    return entry.kind === "image" || entry.kind === "video" || entry.kind === "audio";
+function extensionOf(name: string) {
+    const index = name.lastIndexOf(".");
+    return index > 0 && index < name.length - 1 ? name.slice(index + 1).toUpperCase() : "FILE";
 }
 
 function KindIcon({ entry }: { entry: ShelfEntry }) {
@@ -57,10 +60,55 @@ function preview(entry: ShelfEntry) {
 }
 
 function drag(event: React.DragEvent, entry: ShelfEntry) {
-    if (!importable(entry)) return;
     event.dataTransfer.effectAllowed = "copy";
     event.dataTransfer.setData("text/plain", entry.name);
     event.dataTransfer.items.add(entry.file);
+}
+
+function shape(entries: readonly ShelfEntry[], keyword: string, filter: ShelfKind | "all", sort: (typeof SORTS)[number]["value"]): ShelfEntry[] {
+    return [...entries]
+        .filter((entry) => (filter === "all" || entry.kind === filter) && (!keyword || entry.name.toLowerCase().includes(keyword)))
+        .sort(COMPARATORS[sort]);
+}
+
+// 子文件夹按需展开：点一下才读目录内容，避免一次递归扫全盘。
+function DirNode({ name, path, handle, depth, keyword, filter, sort, mode }: { name: string; path: string; handle: FileSystemDirectoryHandle; depth: number; keyword: string; filter: ShelfKind | "all"; sort: (typeof SORTS)[number]["value"]; mode: "grid" | "list" }) {
+    const [open, setOpen] = useState(false);
+    const [kids, setKids] = useState<{ folders: ShelfSubfolder[]; files: ShelfEntry[] }>();
+    const [busy, setBusy] = useState(false);
+    useEffect(() => {
+        if (!open || kids || busy) return;
+        setBusy(true);
+        void listChildren(handle)
+            .then((next) => setKids({ folders: next.folders, files: next.files }))
+            .catch(() => setKids({ folders: [], files: [] }))
+            .finally(() => setBusy(false));
+    }, [busy, handle, kids, open]);
+    const files = kids ? shape(kids.files, keyword, filter, sort) : [];
+    return <div className="wd-dir">
+        <button type="button" className="wd-dir-head" onClick={() => setOpen((value) => !value)}>
+            {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+            <FolderIcon size={13} />
+            <span className="wd-name" title={path}>{name}</span>
+            <span className="wd-dim">{kids ? `${kids.files.length} 个` : busy ? "读取中…" : ""}</span>
+        </button>
+        {open ? <div className="wd-dir-body">
+            {!kids && busy ? <p className="wd-empty">正在读取…</p> : null}
+            {kids && depth < 3 ? kids.folders.map((folder) => <DirNode key={folder.path} name={folder.name} path={`${path}/${folder.name}`} handle={folder.handle} depth={depth + 1} keyword={keyword} filter={filter} sort={sort} mode={mode} />) : null}
+            {kids && !files.length && !kids.folders.length ? <p className="wd-empty">空文件夹</p> : null}
+            {!!files.length && (mode === "grid"
+                ? <div className="wd-grid">{files.map((entry) => <div className="wd-card" key={entry.key} draggable onDragStart={(event) => drag(event, entry)} onDoubleClick={() => preview(entry)} title="拖到画布或文件夹卡片">
+                    <div className="wd-thumb-wrap"><Thumbnail entry={entry} /><span className="wd-ext">{extensionOf(entry.name)}</span></div>
+                    <span className="wd-label" title={entry.name}>{entry.name}</span>
+                </div>)}</div>
+                : <div className="wd-rows">{files.map((entry) => <div className="wd-row" key={entry.key} draggable onDragStart={(event) => drag(event, entry)} onDoubleClick={() => preview(entry)} title="拖到画布或文件夹卡片">
+                    <KindIcon entry={entry} />
+                    <span className="wd-name">{entry.name}</span>
+                    <span className="wd-ext">{extensionOf(entry.name)}</span>
+                    <span className="wd-dim">{formatSize(entry.size)}</span>
+                </div>)}</div>)}
+        </div> : null}
+    </div>;
 }
 
 export function ShelfTab({ ctx }: { ctx: PluginContext }) {
@@ -84,11 +132,12 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
         patch(folder.id, { status: "loading", message: undefined });
         try {
             const handle = await loadHandle(folder.id);
-            if (!handle) { patch(folder.id, { status: "missing", entries: [] }); return; }
-            if (!await permission(handle, request)) { patch(folder.id, { status: "auth", entries: [] }); return; }
-            patch(folder.id, { status: "ready", entries: await listDirectory(handle) });
+            if (!handle) { patch(folder.id, { status: "missing", entries: [], folders: [] }); return; }
+            if (!await permission(handle, request)) { patch(folder.id, { status: "auth", entries: [], folders: [] }); return; }
+            const { folders, files } = await listChildren(handle);
+            patch(folder.id, { status: "ready", entries: files, folders });
         } catch (error) {
-            patch(folder.id, { status: "error", entries: [], message: error instanceof Error ? error.message : String(error) });
+            patch(folder.id, { status: "error", entries: [], folders: [], message: error instanceof Error ? error.message : String(error) });
         }
     }, [patch]);
 
@@ -97,7 +146,7 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
         void (async () => {
             const folders = await readFolders(ctx.storage);
             if (closed) return;
-            setSlots(folders.map((folder) => ({ folder, status: folder.engine === "fsa" ? "loading" : "ready", entries: [] })));
+            setSlots(folders.map((folder) => ({ folder, status: folder.engine === "fsa" ? "loading" : "ready", entries: [], folders: [] })));
             setLoading(false);
             for (const folder of folders) {
                 if (closed) return;
@@ -114,7 +163,7 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
             const handle = await picker({ mode: "read", id: "workdesk-shelf" });
             const folder: ShelfFolder = { id: crypto.randomUUID(), name: handle.name, engine: "fsa", addedAt: Date.now() };
             await saveHandle(folder.id, handle);
-            const next = [...slotsRef.current, { folder, status: "loading" as FolderStatus, entries: [] }];
+            const next = [...slotsRef.current, { folder, status: "loading" as FolderStatus, entries: [], folders: [] }];
             setSlots(next);
             await persist(next);
             await load(folder);
@@ -130,12 +179,40 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
         if (!files.length) return;
         const name = files[0].webkitRelativePath.split("/")[0] || "本地文件夹";
         const folder: ShelfFolder = { id: crypto.randomUUID(), name, engine: "session", addedAt: Date.now() };
-        setSlots((current) => [...current, { folder, status: "ready", entries: entriesOf(files, `${name}/`) }]);
+        setSlots((current) => [...current, { folder, status: "ready", entries: entriesOf(files, `${name}/`), folders: [] }]);
     };
 
     useEffect(() => {
         if (input.current) input.current.webkitdirectory = true;
     }, []);
+
+    // 从系统里把文件夹拖到置物架：拿目录句柄收进分区；拖普通文件则写进目标分区。
+    useEffect(() => {
+        const onShelfDrop = (event: Event) => {
+            const detail = (event as CustomEvent<{ files?: File[]; dirs?: FileSystemDirectoryHandle[]; folderId?: string | null }>).detail;
+            if (!detail) return;
+            void (async () => {
+                for (const dir of detail.dirs ?? []) {
+                    const id = await registerFolder(dir);
+                    await rememberFolder(ctx.storage, dir, id);
+                    const folder: ShelfFolder = { id, name: dir.name, engine: "fsa", addedAt: Date.now() };
+                    setSlots((current) => [...current, { folder, status: "loading" as FolderStatus, entries: [], folders: [] }]);
+                    await load(folder);
+                }
+                const files = detail.files ?? [];
+                if (!files.length) return;
+                const folderId = detail.folderId ?? slotsRef.current[0]?.folder.id;
+                const folder = slotsRef.current.find((slot) => slot.folder.id === folderId);
+                if (!folder) return;
+                const resolved = await resolveHandle(folder.folder.id, "readwrite", true);
+                if (!resolved.ok) { patch(folder.folder.id, { status: "auth" }); return; }
+                await writeFiles(resolved.handle, files);
+                await load(folder.folder);
+            })().catch((error) => console.error("[workdesk] 置物架接收失败", error));
+        };
+        window.addEventListener(SHELF_DROP_EVENT, onShelfDrop);
+        return () => window.removeEventListener(SHELF_DROP_EVENT, onShelfDrop);
+    }, [ctx, load, patch]);
 
     const remove = async (id: string) => {
         const next = slotsRef.current.filter((slot) => slot.folder.id !== id);
@@ -154,15 +231,20 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
         const keyword = search.trim().toLowerCase();
         return slots.map((slot) => ({
             ...slot,
-            entries: [...slot.entries]
-                .filter((entry) => (filter === "all" || entry.kind === filter) && (!keyword || entry.name.toLowerCase().includes(keyword)))
-                .sort(COMPARATORS[sort]),
+            entries: shape(slot.all ?? slot.entries, keyword, filter, sort),
         }));
     }, [slots, search, filter, sort]);
 
     const files = slots.reduce((total, slot) => total + slot.entries.length, 0);
 
-    return <div className="wd">
+    const showAll = async (slot: Slot) => {
+        if (slot.all) { patch(slot.folder.id, { all: undefined }); return; }
+        const handle = await loadHandle(slot.folder.id);
+        if (!handle) return;
+        patch(slot.folder.id, { all: await listTree(handle) });
+    };
+
+    return <div className="wd" data-workdesk-shelf="true">
         <div className="wd-bar">
             <Button size="sm" variant="outline" onClick={() => void add()}><FolderPlus size={14} />添加文件夹</Button>
             <Button size="icon-sm" variant="ghost" title="刷新全部" onClick={() => { for (const slot of slotsRef.current) void load(slot.folder); }}><RefreshCw size={14} /></Button>
@@ -182,13 +264,14 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
         </div>
         <div className="wd-scroll">
             {!slots.length && <p className="wd-empty">{loading ? "正在读取置物架…" : "还没有文件夹。添加后可以同时看到多个文件夹的内容，文件直接拖进画布。"}</p>}
-            {visible.map(({ folder, status, entries, message }) => <section className="wd-folder" key={folder.id}>
+            {visible.map((slot) => { const { folder, status, entries, folders, message, all } = slot; return <section className="wd-folder" key={folder.id} data-shelf-folder={folder.id}>
                 <div className="wd-folder-head">
                     <Button size="icon-xs" variant="ghost" onClick={() => void collapse(folder.id)} title={folder.collapsed ? "展开" : "收起"}>{folder.collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</Button>
                     <span className="wd-name" title={folder.name}>{folder.name}</span>
                     <span className="wd-dim">{folder.engine === "session" ? "临时" : status === "ready" ? `${entries.length} 个` : ""}</span>
                     <span className="wd-actions">
                         {status === "auth" && <Button size="icon-xs" variant="ghost" title="重新授权" onClick={() => void load(folder, true)}><ShieldAlert size={14} /></Button>}
+                        <Button size="icon-xs" variant="ghost" title={all ? "只看当前层" : "显示全部文件（含子文件夹）"} onClick={() => void showAll(slot)}><FolderTree size={13} /></Button>
                         <Button size="icon-xs" variant="ghost" title="刷新" onClick={() => void load(folder)}><RefreshCw size={13} /></Button>
                         <Button size="icon-xs" variant="ghost" title="移除" onClick={() => void remove(folder.id)}><Trash2 size={13} /></Button>
                     </span>
@@ -197,20 +280,22 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
                 {!folder.collapsed && status === "auth" && <div className="wd-notice"><span>浏览器需要你重新允许访问这个文件夹。</span><Button size="xs" variant="outline" onClick={() => void load(folder, true)}>允许访问</Button></div>}
                 {!folder.collapsed && status === "missing" && <div className="wd-notice"><span>这个文件夹的访问记录已丢失，请重新添加。</span><Button size="xs" variant="outline" onClick={() => void remove(folder.id)}>移除</Button></div>}
                 {!folder.collapsed && status === "error" && <div className="wd-notice"><span>读取失败：{message}</span><Button size="xs" variant="outline" onClick={() => void load(folder, true)}>重试</Button></div>}
-                {!folder.collapsed && status === "ready" && !entries.length && <p className="wd-empty">这里没有匹配的文件</p>}
+                {!folder.collapsed && status === "ready" && !all && folders.map((child) => <DirNode key={child.path} name={child.name} path={`${folder.name}/${child.name}`} handle={child.handle} depth={0} keyword={search.trim().toLowerCase()} filter={filter} sort={sort} mode={mode} />)}
+                {!folder.collapsed && status === "ready" && !entries.length && !all && !folders.length && <p className="wd-empty">这里没有文件，也没有子文件夹</p>}
                 {!folder.collapsed && status === "ready" && !!entries.length && (mode === "grid"
-                    ? <div className="wd-grid">{entries.map((entry) => <div className="wd-card" key={entry.key} draggable={importable(entry)} onDragStart={(event) => drag(event, entry)} onDoubleClick={() => preview(entry)} title={importable(entry) ? "拖到画布即可导入" : entry.name}>
-                        <Thumbnail entry={entry} />
+                    ? <div className="wd-grid">{entries.map((entry) => <div className="wd-card" key={entry.key} draggable onDragStart={(event) => drag(event, entry)} onDoubleClick={() => preview(entry)} title="拖到画布或文件夹卡片">
+                        <div className="wd-thumb-wrap"><Thumbnail entry={entry} /><span className="wd-ext">{extensionOf(entry.name)}</span></div>
                         <span className="wd-label" title={entry.name}>{entry.name}</span>
                     </div>)}</div>
-                    : <div className="wd-rows">{entries.map((entry) => <div className="wd-row" key={entry.key} draggable={importable(entry)} onDragStart={(event) => drag(event, entry)} onDoubleClick={() => preview(entry)} title={importable(entry) ? "拖到画布即可导入" : entry.name}>
+                    : <div className="wd-rows">{entries.map((entry) => <div className="wd-row" key={entry.key} draggable onDragStart={(event) => drag(event, entry)} onDoubleClick={() => preview(entry)} title="拖到画布或文件夹卡片">
                         <KindIcon entry={entry} />
                         <span className="wd-name">{entry.name}</span>
+                        <span className="wd-ext">{extensionOf(entry.name)}</span>
                         <span className="wd-dim">{formatSize(entry.size)}</span>
                     </div>)}</div>)}
-            </section>)}
+            </section>; })}
         </div>
-        {!!slots.length && <div className="wd-dim">共 {files} 个文件 · 双击预览，拖到画布导入图片/视频/音频</div>}
+        {!!slots.length && <div className="wd-dim">共 {files} 个文件 · 双击预览 · 任意文件都能拖到画布或文件夹卡片 · 文件夹可直接拖进来</div>}
         <input ref={input} type="file" multiple hidden onChange={pickFallback} />
     </div>;
 }

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CanvasOverlayView, PluginContext } from "@infinite-canvas/plugin-sdk";
-import { addAnnotation, annotationState, loadAnnotations, newAnnotation, removeAnnotation, saveAnnotations, setAnnotationState, subscribeAnnotations, updateAnnotation, type Annotation, type AnnotationTool } from "./model";
+import { addAnnotation, annotationState, loadAnnotations, MAX_POINTS, newAnnotation, removeAnnotation, saveAnnotations, setAnnotationState, subscribeAnnotations, updateAnnotation, type Annotation, type AnnotationTool } from "./model";
 
 const SPAN = 10000;
-const TOOL_KEYS: Record<string, AnnotationTool> = { v: "select", l: "line", a: "arrow", r: "rect", o: "ellipse", t: "text", n: "pin" };
+const TOOL_KEYS: Record<string, AnnotationTool> = { v: "select", p: "pen", l: "line", a: "arrow", r: "rect", o: "ellipse", t: "text", n: "pin" };
 
 type Point = { x: number; y: number };
 
@@ -40,6 +40,7 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
             if (event.key === "Escape") { setAnnotationState({ tool: "select", selectedId: null }); return; }
             if ((event.key === "Delete" || event.key === "Backspace") && annotationState().selectedId) {
                 event.preventDefault();
+                event.stopPropagation();
                 removeAnnotation(annotationState().selectedId!);
                 saveAnnotations(ctx);
                 return;
@@ -47,8 +48,8 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
             const tool = TOOL_KEYS[event.key.toLowerCase()];
             if (tool && !event.metaKey && !event.ctrlKey && !event.altKey) setAnnotationState({ tool });
         };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
     }, [ctx]);
 
     const world = (event: { clientX: number; clientY: number }): Point => {
@@ -87,6 +88,55 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
             return;
         }
         const base = newAnnotation(state.tool, start);
+        if (state.tool === "pen") {
+            const path: Point[] = [{ x: 0, y: 0 }];
+            const compose = (straight: boolean): Annotation => {
+                const rel = straight && path.length > 1 ? [{ x: 0, y: 0 }, path[path.length - 1]] : path;
+                let minX = 0;
+                let minY = 0;
+                let maxX = 0;
+                let maxY = 0;
+                for (const point of rel) {
+                    minX = Math.min(minX, point.x);
+                    minY = Math.min(minY, point.y);
+                    maxX = Math.max(maxX, point.x);
+                    maxY = Math.max(maxY, point.y);
+                }
+                return {
+                    ...base,
+                    x: start.x + minX,
+                    y: start.y + minY,
+                    w: maxX - minX,
+                    h: maxY - minY,
+                    points: rel.map((point) => ({ x: point.x - minX, y: point.y - minY })),
+                };
+            };
+            const first = compose(false);
+            draftRef.current = first;
+            setDraft(first);
+            track((moveEvent) => {
+                const point = world(moveEvent);
+                const rel = { x: point.x - start.x, y: point.y - start.y };
+                if (moveEvent.shiftKey && path.length > 0) {
+                    path.splice(1, path.length, rel);
+                } else {
+                    const last = path[path.length - 1];
+                    if (path.length < MAX_POINTS && Math.hypot(rel.x - last.x, rel.y - last.y) > 1.5 / view.getZoom()) path.push(rel);
+                }
+                const next = compose(moveEvent.shiftKey);
+                draftRef.current = next;
+                setDraft(next);
+            }, () => {
+                const current = draftRef.current;
+                draftRef.current = null;
+                setDraft(null);
+                if (current && (current.points?.length ?? 0) > 1) {
+                    addAnnotation(current);
+                    saveAnnotations(ctx);
+                }
+            });
+            return;
+        }
         draftRef.current = base;
         setDraft(base);
         track((moveEvent) => {
@@ -126,6 +176,12 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
     };
 
     const k = zoom;
+    // 选中后给一个直观的删除按钮，避免用户找不到删除方式。
+    const removeBadge = (item: Annotation) => <g key={`${item.id}-remove`} style={{ pointerEvents: "auto", cursor: "pointer" }} onPointerDown={(event) => { event.stopPropagation(); removeAnnotation(item.id); saveAnnotations(ctx); }}>
+        <circle cx={item.x + item.w} cy={item.y - 16 / k} r={9 / k} fill="#ef4444" />
+        <text x={item.x + item.w} y={item.y - 16 / k} textAnchor="middle" dominantBaseline="central" fontSize={12 / k} fontWeight={700} fill="#fff">×</text>
+    </g>;
+
     const shape = (item: Annotation, selected: boolean) => {
         const props = { onPointerDown: (event: React.PointerEvent<SVGElement>) => startMove(event, item), style: { pointerEvents: "auto" as const, cursor: state.tool === "select" ? "move" : "default" } };
         const stroke = { stroke: item.color, strokeWidth: item.width, fill: "none", vectorEffect: "non-scaling-stroke" as const };
@@ -150,12 +206,22 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
             <circle cx={item.x} cy={item.y} r={11 / k} fill={item.color} />
             <text x={item.x} y={item.y} textAnchor="middle" dominantBaseline="central" fontSize={12 / k} fontWeight={700} fill="#fff" style={{ userSelect: "none" }}>{item.index ?? 1}</text>
         </g>;
+        if (item.type === "pen") {
+            const points = item.points ?? [];
+            const d = points.map((point, index) => `${index === 0 ? "M" : "L"} ${item.x + point.x} ${item.y + point.y}`).join(" ");
+            const line = { strokeLinecap: "round" as const, strokeLinejoin: "round" as const, fill: "none", vectorEffect: "non-scaling-stroke" as const };
+            return <g key={item.id} {...props}>
+                <path d={d} stroke="transparent" strokeWidth={Math.max(item.width, 16 / k)} {...line} />
+                <path d={d} stroke={item.color} strokeWidth={item.width} {...line} />
+                {selected ? <rect x={item.x} y={item.y} width={item.w} height={item.h} stroke={item.color} strokeDasharray="4 3" fill="none" vectorEffect="non-scaling-stroke" /> : null}
+            </g>;
+        }
         return <text key={item.id} x={item.x} y={item.y} fill={item.color} fontSize={Math.max(12, item.width * 5) / k} fontWeight={600} style={{ pointerEvents: "auto", cursor: "move", userSelect: "none" }} onPointerDown={(event) => startMove(event, item)} onDoubleClick={() => editText(item)}>{item.text}</text>;
     };
 
     return <svg ref={svgRef} style={{ position: "absolute", overflow: "visible", left: -SPAN, top: -SPAN, width: SPAN * 2, height: SPAN * 2, pointerEvents: state.tool === "select" ? "none" : "auto", cursor: state.tool === "select" ? undefined : "crosshair" }} onPointerDown={startDraw}>
         <g transform={`translate(${SPAN}, ${SPAN})`}>
-            {state.items.map((item) => shape(item, item.id === state.selectedId))}
+            {state.items.map((item) => [shape(item, item.id === state.selectedId), item.id === state.selectedId ? removeBadge(item) : null])}
             {draft ? shape(normalize(draft), false) : null}
         </g>
     </svg>;

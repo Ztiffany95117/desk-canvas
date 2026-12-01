@@ -148,6 +148,49 @@ export async function listDirectory(handle: FileSystemDirectoryHandle): Promise<
     return entries.filter((entry): entry is ShelfEntry => entry !== null);
 }
 
+export type ShelfSubfolder = { name: string; path: string; handle: FileSystemDirectoryHandle };
+
+// 列一层：子文件夹 + 文件，供置物架按层展开、文件夹面板导航。
+export async function listChildren(handle: FileSystemDirectoryHandle, limit = MAX_ENTRIES): Promise<{ folders: ShelfSubfolder[]; files: ShelfEntry[] }> {
+    const folders: ShelfSubfolder[] = [];
+    const handles: FileSystemFileHandle[] = [];
+    for await (const entry of (handle as DirectoryHandle).values()) {
+        if (entry.name.startsWith(".")) continue;
+        if (entry.kind === "directory") folders.push({ name: entry.name, path: entry.name, handle: entry as FileSystemDirectoryHandle });
+        else handles.push(entry as FileSystemFileHandle);
+        if (folders.length + handles.length >= limit) break;
+    }
+    folders.sort((a, b) => a.name.localeCompare(b.name, "zh"));
+    const files = await Promise.all(handles.map(async (fileHandle): Promise<ShelfEntry | null> => {
+        try {
+            const file = await fileHandle.getFile();
+            return { key: `${handle.name}/${file.name}`, name: file.name, kind: kindOf(file.name), size: file.size, modified: file.lastModified, file };
+        } catch {
+            return null;
+        }
+    }));
+    return { folders, files: files.filter((entry): entry is ShelfEntry => entry !== null).sort((a, b) => a.name.localeCompare(b.name, "zh")) };
+}
+
+// 递归列全部文件（带相对路径），供「显示全部文件」；深度与总量都有上限，避免大目录卡死。
+export async function listTree(handle: FileSystemDirectoryHandle, limit = 400, maxDepth = 3): Promise<ShelfEntry[]> {
+    const out: ShelfEntry[] = [];
+    const walk = async (dir: FileSystemDirectoryHandle, prefix: string, depth: number): Promise<void> => {
+        if (out.length >= limit || depth > maxDepth) return;
+        const { folders, files } = await listChildren(dir, limit - out.length);
+        for (const file of files) {
+            if (out.length >= limit) break;
+            out.push({ ...file, key: `${prefix}${file.name}`, name: `${prefix}${file.name}` });
+        }
+        for (const folder of folders) {
+            if (out.length >= limit) break;
+            await walk(folder.handle, `${prefix}${folder.name}/`, depth + 1);
+        }
+    };
+    await walk(handle, "", 0);
+    return out;
+}
+
 export function isTextEntry(entry: ShelfEntry): boolean {
     const extension = entry.name.slice(entry.name.lastIndexOf(".") + 1).toLowerCase();
     return ["txt", "md", "json", "csv", "tsv", "yaml", "yml", "html", "xml"].includes(extension);

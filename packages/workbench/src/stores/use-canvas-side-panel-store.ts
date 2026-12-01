@@ -18,6 +18,7 @@ type CanvasSidePanelStore = {
     setWidth: (width: number) => void;
     setNodeViewMode: (mode: CanvasNodeViewMode) => void;
     openPanel: () => void;
+    openTab: (tabId: string) => void;
     closePanel: () => void;
     togglePanel: () => void;
 };
@@ -32,6 +33,7 @@ export const useCanvasSidePanelStore = create<CanvasSidePanelStore>()(persist((s
     setWidth: (width) => set({ width }),
     setNodeViewMode: (nodeViewMode) => set({ nodeViewMode }),
     openPanel: () => set({ panelOpen: true, panelMounted: true, panelClosing: false }),
+    openTab: (selectedTab) => set({ selectedTab, panelOpen: true, panelMounted: true, panelClosing: false }),
     closePanel: () => {
         if (!get().panelMounted || get().panelClosing) return;
         set({ panelOpen: false, panelClosing: true });

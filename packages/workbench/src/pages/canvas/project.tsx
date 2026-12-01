@@ -27,6 +27,7 @@ import { CanvasToolbar } from "@workbench/components/canvas/canvas-toolbar";
 import { AssetPickerModal } from "@workbench/components/canvas/asset-picker-modal";
 import { CanvasSidePanel } from "@workbench/components/canvas/canvas-side-panel";
 import { CanvasPluginOverlays } from "@workbench/components/canvas/canvas-plugin-overlays";
+import { CanvasPluginWidgets } from "@workbench/components/canvas/canvas-plugin-widgets";
 import { CanvasHoverPreview } from "@workbench/components/canvas/canvas-hover-preview";
 import { CanvasChrome } from "@workbench/components/canvas/canvas-chrome";
 import { useCanvasStore, type CanvasProject } from "@workbench/stores/canvas/use-canvas-store";
@@ -1195,6 +1196,8 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                         />
                     ) : null}
                 </InfiniteCanvas>
+
+                <CanvasPluginWidgets session={session} />
 
                 {referencePickerNodeId ? <button type="button" className="absolute left-1/2 top-4 z-[90] -translate-x-1/2 rounded-full border px-4 py-2 text-sm font-medium shadow-lg backdrop-blur" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border }} onClick={exitNodeReferenceSelection}>从画布选择参考 · ESC 返回输入框</button> : null}
 

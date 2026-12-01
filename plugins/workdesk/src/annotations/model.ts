@@ -1,6 +1,6 @@
 import type { PluginContext } from "@infinite-canvas/plugin-sdk";
 
-export type AnnotationType = "line" | "arrow" | "rect" | "ellipse" | "text" | "pin";
+export type AnnotationType = "line" | "arrow" | "rect" | "ellipse" | "text" | "pin" | "pen";
 export type AnnotationTool = "select" | AnnotationType;
 
 /** 世界坐标下的批注；x/y 为起点（矩形为左上角），w/h 为尺寸。 */
@@ -15,7 +15,12 @@ export type Annotation = {
     h: number;
     text?: string;
     index?: number;
+    /** 画笔轨迹：相对 (x, y) 的偏移点，最多保存 MAX_POINTS 个。 */
+    points?: { x: number; y: number }[];
 };
+
+/** 一笔最多保存的点数，避免画布 JSON 膨胀。 */
+export const MAX_POINTS = 2000;
 
 export type AnnotationState = {
     projectId: string;
@@ -32,6 +37,8 @@ const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#3b82f6", "#a855f7", "#f8fafc"
 
 export const annotationColors = COLORS;
 export const annotationWidths = [2, 3, 5, 8];
+/** 画笔粗细档位（px）。 */
+export const brushSizes = [1, 2, 4, 8, 16, 32];
 
 let state: AnnotationState = { projectId: "", items: [], tool: "select", color: COLORS[0], width: 3, selectedId: null, status: "idle" };
 const listeners = new Set<() => void>();

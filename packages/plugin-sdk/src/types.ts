@@ -710,6 +710,19 @@ export type PluginCanvasOverlay = {
     Content: ComponentType<{ ctx: PluginContext; view: CanvasOverlayView }>;
 };
 
+/** 画布页浮动窗口的矩形，单位是屏幕像素，相对画布页容器左上角。 */
+export type CanvasWidgetRect = { x: number; y: number; width: number; height: number };
+
+/** 画布页浮动窗口：可拖动、可缩放、可关闭，位置与尺寸由宿主按项目记住。 */
+export type PluginCanvasWidget = {
+    title: string;
+    icon?: ReactNode;
+    defaultRect: CanvasWidgetRect;
+    minWidth?: number;
+    minHeight?: number;
+    Content: ComponentType<{ ctx: PluginContext }>;
+};
+
 /**
  * 客户端代码登记全部贡献，并声明设置页显示的名称与说明；插件 id 是插件目录名，入口与图标等按目录约定查找。
  */

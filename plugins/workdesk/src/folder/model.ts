@@ -5,7 +5,7 @@ export type FolderMeta = { folderId: string; name: string; mode: "read" | "readw
 
 export const FOLDER_NODE = "workdesk:folder";
 export const FILE_NODE = "workdesk:file";
-export const FOLDER_SIZE = { width: 380, height: 300 };
+export const FOLDER_SIZE = { width: 250, height: 230 };
 
 export function folderMeta(metadata: Record<string, unknown> | undefined): FolderMeta | null {
     if (!metadata) return null;

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isValidElementType } from "react-is";
 import { isValidElement, type ElementType } from "react";
-import type { CanvasNodeAppearance, CanvasNodeDefinition, CanvasNodeResource, NodeResourceContribution, NodeToolContribution, ResolvedNodeTool, ModelsCapability, PluginCommand, PluginMenu, PluginMenuItem, PluginPanel, PluginSettings, PluginCanvasSideTab, PluginCanvasOverlay, PluginPage, PluginLayout, PluginNavigation, PluginNavigationItem, PluginAppearance, PluginApplicationAction, PluginApplicationActions } from "./types";
+import type { CanvasNodeAppearance, CanvasNodeDefinition, CanvasNodeResource, NodeResourceContribution, NodeToolContribution, ResolvedNodeTool, ModelsCapability, PluginCommand, PluginMenu, PluginMenuItem, PluginPanel, PluginSettings, PluginCanvasSideTab, PluginCanvasOverlay, PluginCanvasWidget, PluginPage, PluginLayout, PluginNavigation, PluginNavigationItem, PluginAppearance, PluginApplicationAction, PluginApplicationActions } from "./types";
 import type { CanvasSessionCapability, CanvasSnapshot, CanvasSelection } from "./canvas";
 import { defineCapability, defineHostPoint, defineExtensionPoint } from "./runtime/contracts";
 import type { TasksCapability } from "./types";
@@ -72,6 +72,8 @@ export const panels = point<PluginPanel>("panels", "project", z.object({ id, tit
 export const settings = point<PluginSettings>("settings", "view", z.object({ id, title, Content: component }) as z.ZodType<PluginSettings>);
 export const canvasSideTabs = point<PluginCanvasSideTab>("canvas-side-tabs", "view", z.object({ title, icon: z.unknown().optional(), hidden: z.boolean().optional(), Content: component }).strict() as z.ZodType<PluginCanvasSideTab>);
 export const canvasOverlays = point<PluginCanvasOverlay>("canvas-overlays", "view", z.object({ Content: component }).strict() as z.ZodType<PluginCanvasOverlay>);
+const widgetRect = z.object({ x: z.number().finite(), y: z.number().finite(), width: z.number().finite(), height: z.number().finite() }).strict();
+export const canvasWidgets = point<PluginCanvasWidget>("canvas-widgets", "view", z.object({ title, icon: z.unknown().optional(), defaultRect: widgetRect, minWidth: z.number().positive().optional(), minHeight: z.number().positive().optional(), Content: component }).strict() as z.ZodType<PluginCanvasWidget>);
 export const pages = point<PluginPage>("pages", "view", z.object({ id, title, icon: z.unknown().optional(), navigation: z.boolean().optional(), Content: component }) as z.ZodType<PluginPage>);
 export const navigationItemSchema: z.ZodType<PluginNavigationItem> = z.object({ id, title, hidden: z.boolean().optional() }).strict();
 export const navigation = point<PluginNavigation>("navigation", "view", z.object({ transform: callback }).strict() as z.ZodType<PluginNavigation>);
