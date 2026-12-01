@@ -1,0 +1,90 @@
+import type { PluginContext } from "@infinite-canvas/plugin-sdk";
+
+export type AnnotationType = "line" | "arrow" | "rect" | "ellipse" | "text" | "pin";
+export type AnnotationTool = "select" | AnnotationType;
+
+/** 世界坐标下的批注；x/y 为起点（矩形为左上角），w/h 为尺寸。 */
+export type Annotation = {
+    id: string;
+    type: AnnotationType;
+    color: string;
+    width: number;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    text?: string;
+    index?: number;
+};
+
+export type AnnotationState = {
+    projectId: string;
+    items: Annotation[];
+    tool: AnnotationTool;
+    color: string;
+    width: number;
+    selectedId: string | null;
+    status: "idle" | "saving" | "saved";
+};
+
+const DOMAIN = "annotations";
+const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#3b82f6", "#a855f7", "#f8fafc"];
+
+export const annotationColors = COLORS;
+export const annotationWidths = [2, 3, 5, 8];
+
+let state: AnnotationState = { projectId: "", items: [], tool: "select", color: COLORS[0], width: 3, selectedId: null, status: "idle" };
+const listeners = new Set<() => void>();
+
+export function annotationState() {
+    return state;
+}
+
+export function setAnnotationState(patch: Partial<AnnotationState>) {
+    state = { ...state, ...patch };
+    for (const listener of listeners) listener();
+}
+
+export function subscribeAnnotations(listener: () => void) {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+}
+
+export function newAnnotation(type: AnnotationType, start: { x: number; y: number }): Annotation {
+    return { id: crypto.randomUUID(), type, color: state.color, width: state.width, x: start.x, y: start.y, w: 0, h: 0 };
+}
+
+export function addAnnotation(annotation: Annotation) {
+    setAnnotationState({ items: [...state.items, annotation], selectedId: annotation.id });
+}
+
+export function updateAnnotation(id: string, patch: Partial<Annotation>) {
+    setAnnotationState({ items: state.items.map((item) => item.id === id ? { ...item, ...patch } : item) });
+}
+
+export function removeAnnotation(id: string) {
+    setAnnotationState({ items: state.items.filter((item) => item.id !== id), selectedId: null });
+}
+
+export function clearAnnotations() {
+    setAnnotationState({ items: [], selectedId: null });
+}
+
+export async function loadAnnotations(ctx: PluginContext, projectId: string) {
+    const stored = await ctx.projectData.read<{ items: Annotation[] }>(DOMAIN);
+    setAnnotationState({ projectId, items: stored?.value?.items ?? [], selectedId: null, status: "idle" });
+}
+
+let pending: ReturnType<typeof setTimeout> | null = null;
+
+export function saveAnnotations(ctx: PluginContext) {
+    if (pending) clearTimeout(pending);
+    setAnnotationState({ status: "saving" });
+    pending = setTimeout(() => {
+        pending = null;
+        const items = state.items;
+        void ctx.projectData.save(DOMAIN, { items }, [], []).then(() => {
+            if (state.items === items) setAnnotationState({ status: "saved" });
+        }, (error) => console.error("[workdesk] 保存批注失败", error));
+    }, 400);
+}

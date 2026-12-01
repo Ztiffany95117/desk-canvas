@@ -1,0 +1,56 @@
+// 插件自带样式：插件代码里的 Tailwind class 不在宿主扫描范围内，统一用 wd- 前缀写在这里。
+export const workdeskCss = `
+.wd { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 8px; font-size: 13px; color: var(--foreground); }
+.wd-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wd-grow { flex: 1 1 auto; min-width: 0; }
+.wd-search { flex: 1 1 110px; min-width: 90px; }
+.wd-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
+.wd-folder { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--card); }
+.wd-folder-head { display: flex; align-items: center; gap: 4px; padding: 5px 6px; }
+.wd-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.wd-dim { color: var(--muted-foreground); font-size: 12px; white-space: nowrap; }
+.wd-actions { display: flex; align-items: center; gap: 2px; }
+.wd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 4px; padding: 0 6px 8px; }
+.wd-card { display: flex; flex-direction: column; gap: 3px; padding: 3px; border-radius: 8px; border: 1px solid transparent; cursor: grab; user-select: none; }
+.wd-card:hover { background: var(--accent); border-color: var(--border); }
+.wd-thumb { width: 100%; aspect-ratio: 1; border-radius: 6px; object-fit: cover; background: var(--muted); display: flex; align-items: center; justify-content: center; color: var(--muted-foreground); }
+.wd-label { font-size: 11px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wd-rows { display: flex; flex-direction: column; padding: 0 4px 6px; }
+.wd-row { display: flex; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 6px; cursor: grab; user-select: none; }
+.wd-row:hover { background: var(--accent); }
+.wd-empty { padding: 14px 8px; text-align: center; color: var(--muted-foreground); font-size: 12px; }
+.wd-notice { margin: 0 6px 8px; padding: 8px; border-radius: 8px; background: var(--muted); color: var(--muted-foreground); font-size: 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.wd-todo { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 8px; }
+.wd-todo-add { display: flex; gap: 6px; }
+.wd-todo-list { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+.wd-todo-item { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; }
+.wd-todo-item:hover { background: var(--accent); }
+.wd-todo-item input { accent-color: var(--primary); width: 14px; height: 14px; }
+.wd-todo-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wd-todo-text.is-done { color: var(--muted-foreground); text-decoration: line-through; }
+.wd-priority { width: 3px; height: 14px; border-radius: 2px; background: transparent; }
+.wd-priority[data-level="high"] { background: #ef4444; }
+.wd-priority[data-level="normal"] { background: #f59e0b; }
+.wd-page { height: 100%; min-height: 0; overflow: auto; padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+.wd-page-inner { max-width: 760px; display: flex; flex-direction: column; gap: 14px; }
+.wd-title { font-size: 18px; font-weight: 600; }
+.wd-sub { color: var(--muted-foreground); font-size: 13px; }
+.wd-box { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--card); display: flex; flex-direction: column; gap: 8px; }
+.wd-box h3 { font-size: 13px; font-weight: 600; margin: 0; }
+.wd-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: var(--muted-foreground); }
+.wd-kv { display: grid; grid-template-columns: 96px 1fr; gap: 6px 10px; align-items: center; }
+.wd-kv dt { color: var(--muted-foreground); }
+.wd-kv dd { margin: 0; }
+.wd-tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.wd-tool { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px 2px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--foreground); font-size: 11px; cursor: pointer; }
+.wd-tool:hover { background: var(--accent); }
+.wd-tool[data-active="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+.wd-swatches { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wd-swatch { width: 18px; height: 18px; border-radius: 999px; border: 2px solid transparent; cursor: pointer; padding: 0; }
+.wd-swatch[data-active="true"] { border-color: var(--foreground); }
+.wd-anno-list { display: flex; flex-direction: column; gap: 2px; overflow: auto; min-height: 0; flex: 1 1 auto; }
+.wd-anno-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+.wd-anno-row:hover { background: var(--accent); }
+.wd-anno-row[data-active="true"] { background: var(--accent); }
+.wd-dot { width: 8px; height: 8px; border-radius: 999px; flex: 0 0 auto; }
+`;

@@ -1,0 +1,32 @@
+{
+  "name": "infinite-canvas",
+  "version": "0.1.0",
+  "description": "Use Codex to read and operate Infinite Canvas through the Infinite Canvas local MCP server.",
+  "author": {
+    "name": "Ztiffany95117",
+    "url": "https://github.com/Ztiffany95117/desk-canvas"
+  },
+  "homepage": "https://github.com/Ztiffany95117/desk-canvas",
+  "repository": "https://github.com/Ztiffany95117/desk-canvas",
+  "license": "MIT",
+  "keywords": ["infinite-canvas", "canvas", "mcp", "agent"],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Infinite Canvas",
+    "shortDescription": "Use Codex to operate the current Infinite Canvas board.",
+    "longDescription": "Connects Codex to the Infinite Canvas local MCP server so Codex can inspect the current board, create nodes, connect flows, and submit generation on the web canvas opened by the local service.",
+    "developerName": "Ztiffany95117",
+    "category": "Productivity",
+    "capabilities": ["Canvas", "MCP", "Creative Workflow"],
+    "websiteURL": "https://github.com/Ztiffany95117/desk-canvas",
+    "defaultPrompt": [
+      "打开 Infinite Canvas",
+      "读取当前画布并总结节点结构",
+      "根据选中节点创建一组生图提示词"
+    ],
+    "brandColor": "#2563EB",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
+  }
+}

@@ -1,0 +1,162 @@
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { CanvasOverlayView, PluginContext } from "@infinite-canvas/plugin-sdk";
+import { addAnnotation, annotationState, loadAnnotations, newAnnotation, removeAnnotation, saveAnnotations, setAnnotationState, subscribeAnnotations, updateAnnotation, type Annotation, type AnnotationTool } from "./model";
+
+const SPAN = 10000;
+const TOOL_KEYS: Record<string, AnnotationTool> = { v: "select", l: "line", a: "arrow", r: "rect", o: "ellipse", t: "text", n: "pin" };
+
+type Point = { x: number; y: number };
+
+function normalize(item: Annotation): Annotation {
+    if (item.w >= 0 && item.h >= 0) return item;
+    return { ...item, x: item.w < 0 ? item.x + item.w : item.x, y: item.h < 0 ? item.y + item.h : item.y, w: Math.abs(item.w), h: Math.abs(item.h) };
+}
+
+function snapAngle(from: Point, to: Point): Point {
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    const angle = Math.round(Math.atan2(to.y - from.y, to.x - from.x) / (Math.PI / 4)) * (Math.PI / 4);
+    return { x: from.x + Math.cos(angle) * length, y: from.y + Math.sin(angle) * length };
+}
+
+/** 世界坐标批注层：不改画布文档，只叠加显示，随项目保存在插件数据域。 */
+export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: CanvasOverlayView }) {
+    const canvas = useMemo(() => ctx.canvas(), [ctx]);
+    const state = useSyncExternalStore(subscribeAnnotations, annotationState);
+    const svgRef = useRef<SVGSVGElement | null>(null);
+    const [zoom, setZoom] = useState(() => canvas.getSnapshot().viewport.k);
+    const [draft, setDraft] = useState<Annotation | null>(null);
+    const draftRef = useRef<Annotation | null>(null);
+
+    useEffect(() => {
+        void loadAnnotations(ctx, canvas.projectId).catch((error) => console.error("[workdesk] 读取批注失败", error));
+        setZoom(canvas.getSnapshot().viewport.k);
+        return canvas.subscribe(() => setZoom(canvas.getSnapshot().viewport.k));
+    }, [canvas, ctx]);
+
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => {
+            const target = event.target as HTMLElement | null;
+            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+            if (event.key === "Escape") { setAnnotationState({ tool: "select", selectedId: null }); return; }
+            if ((event.key === "Delete" || event.key === "Backspace") && annotationState().selectedId) {
+                event.preventDefault();
+                removeAnnotation(annotationState().selectedId!);
+                saveAnnotations(ctx);
+                return;
+            }
+            const tool = TOOL_KEYS[event.key.toLowerCase()];
+            if (tool && !event.metaKey && !event.ctrlKey && !event.altKey) setAnnotationState({ tool });
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [ctx]);
+
+    const world = (event: { clientX: number; clientY: number }): Point => {
+        const host = svgRef.current?.parentElement ?? svgRef.current;
+        const rect = host?.getBoundingClientRect();
+        if (!rect) return { x: 0, y: 0 };
+        const k = view.getZoom();
+        return { x: (event.clientX - rect.left) / k, y: (event.clientY - rect.top) / k };
+    };
+
+    const track = (move: (event: PointerEvent) => void, end: () => void) => {
+        const onMove = (event: PointerEvent) => move(event);
+        const onUp = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            end();
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+    };
+
+    const startDraw = (event: React.PointerEvent<SVGSVGElement>) => {
+        if (state.tool === "select") { setAnnotationState({ selectedId: null }); return; }
+        event.preventDefault();
+        event.stopPropagation();
+        const start = world(event);
+        if (state.tool === "text") {
+            const text = window.prompt("批注文字");
+            if (text?.trim()) { addAnnotation({ ...newAnnotation("text", start), text: text.trim(), w: 0, h: 0 }); saveAnnotations(ctx); }
+            return;
+        }
+        if (state.tool === "pin") {
+            const index = annotationState().items.filter((item) => item.type === "pin").length + 1;
+            addAnnotation({ ...newAnnotation("pin", start), index });
+            saveAnnotations(ctx);
+            return;
+        }
+        const base = newAnnotation(state.tool, start);
+        draftRef.current = base;
+        setDraft(base);
+        track((moveEvent) => {
+            const point = world(moveEvent);
+            const end = (base.type === "line" || base.type === "arrow") && moveEvent.shiftKey ? snapAngle(start, point) : point;
+            const next = { ...base, w: end.x - start.x, h: end.y - start.y };
+            draftRef.current = next;
+            setDraft(next);
+        }, () => {
+            const current = draftRef.current;
+            draftRef.current = null;
+            setDraft(null);
+            if (current && (Math.abs(current.w) > 2 || Math.abs(current.h) > 2)) {
+                addAnnotation(normalize(current));
+                saveAnnotations(ctx);
+            }
+        });
+    };
+
+    const startMove = (event: React.PointerEvent<SVGElement>, item: Annotation) => {
+        if (annotationState().tool !== "select") return;
+        event.stopPropagation();
+        setAnnotationState({ selectedId: item.id });
+        const from = world(event);
+        track((moveEvent) => {
+            const point = world(moveEvent);
+            updateAnnotation(item.id, { x: item.x + point.x - from.x, y: item.y + point.y - from.y });
+        }, () => saveAnnotations(ctx));
+    };
+
+    const editText = (item: Annotation) => {
+        const text = window.prompt("批注文字", item.text ?? "");
+        if (text === null) return;
+        if (!text.trim()) { removeAnnotation(item.id); return; }
+        updateAnnotation(item.id, { text: text.trim() });
+        saveAnnotations(ctx);
+    };
+
+    const k = zoom;
+    const shape = (item: Annotation, selected: boolean) => {
+        const props = { onPointerDown: (event: React.PointerEvent<SVGElement>) => startMove(event, item), style: { pointerEvents: "auto" as const, cursor: state.tool === "select" ? "move" : "default" } };
+        const stroke = { stroke: item.color, strokeWidth: item.width, fill: "none", vectorEffect: "non-scaling-stroke" as const };
+        if (item.type === "line") return <line key={item.id} x1={item.x} y1={item.y} x2={item.x + item.w} y2={item.y + item.h} {...stroke} strokeWidth={Math.max(item.width, 14 / k)} {...props} />;
+        if (item.type === "arrow") {
+            const angle = Math.atan2(item.h, item.w);
+            const size = 12 / k + item.width;
+            const tipX = item.x + item.w;
+            const tipY = item.y + item.h;
+            return <g key={item.id} {...props}>
+                <line x1={item.x} y1={item.y} x2={tipX} y2={tipY} {...stroke} strokeWidth={Math.max(item.width, 14 / k)} />
+                <polygon points={`${tipX},${tipY} ${tipX - Math.cos(angle - 0.4) * size},${tipY - Math.sin(angle - 0.4) * size} ${tipX - Math.cos(angle + 0.4) * size},${tipY - Math.sin(angle + 0.4) * size}`} fill={item.color} />
+                {selected ? <rect x={Math.min(item.x, tipX)} y={Math.min(item.y, tipY)} width={Math.abs(item.w)} height={Math.abs(item.h)} stroke={item.color} strokeDasharray="4 3" fill="none" vectorEffect="non-scaling-stroke" /> : null}
+            </g>;
+        }
+        if (item.type === "rect") return <g key={item.id} {...props}>
+            <rect x={item.x} y={item.y} width={item.w} height={item.h} {...stroke} fill={selected ? `${item.color}14` : "transparent"} />
+            {selected ? <rect x={item.x} y={item.y} width={item.w} height={item.h} stroke={item.color} strokeDasharray="4 3" fill="none" vectorEffect="non-scaling-stroke" /> : null}
+        </g>;
+        if (item.type === "ellipse") return <ellipse key={item.id} cx={item.x + item.w / 2} cy={item.y + item.h / 2} rx={Math.abs(item.w / 2)} ry={Math.abs(item.h / 2)} {...stroke} {...props} fill={selected ? `${item.color}14` : "transparent"} />;
+        if (item.type === "pin") return <g key={item.id} {...props}>
+            <circle cx={item.x} cy={item.y} r={11 / k} fill={item.color} />
+            <text x={item.x} y={item.y} textAnchor="middle" dominantBaseline="central" fontSize={12 / k} fontWeight={700} fill="#fff" style={{ userSelect: "none" }}>{item.index ?? 1}</text>
+        </g>;
+        return <text key={item.id} x={item.x} y={item.y} fill={item.color} fontSize={Math.max(12, item.width * 5) / k} fontWeight={600} style={{ pointerEvents: "auto", cursor: "move", userSelect: "none" }} onPointerDown={(event) => startMove(event, item)} onDoubleClick={() => editText(item)}>{item.text}</text>;
+    };
+
+    return <svg ref={svgRef} style={{ position: "absolute", overflow: "visible", left: -SPAN, top: -SPAN, width: SPAN * 2, height: SPAN * 2, pointerEvents: state.tool === "select" ? "none" : "auto", cursor: state.tool === "select" ? undefined : "crosshair" }} onPointerDown={startDraw}>
+        <g transform={`translate(${SPAN}, ${SPAN})`}>
+            {state.items.map((item) => shape(item, item.id === state.selectedId))}
+            {draft ? shape(normalize(draft), false) : null}
+        </g>
+    </svg>;
+}

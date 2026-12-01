@@ -1,0 +1,20 @@
+{
+  "name": "infinite-canvas",
+  "version": "0.1.0",
+  "description": "Use ZCode to read and operate Infinite Canvas through the Infinite Canvas local MCP server.",
+  "author": {
+    "name": "Ztiffany95117",
+    "url": "https://github.com/Ztiffany95117/desk-canvas"
+  },
+  "homepage": "https://github.com/Ztiffany95117/desk-canvas",
+  "repository": "https://github.com/Ztiffany95117/desk-canvas",
+  "license": "MIT",
+  "keywords": ["infinite-canvas", "canvas", "mcp", "agent"],
+  "skills": "skills",
+  "mcpServers": {
+    "infinite-canvas": {
+      "command": "npx",
+      "args": ["-y", "@ztiffany95117/desk-canvas@latest", "mcp"]
+    }
+  }
+}
