@@ -28,13 +28,15 @@ const MAX_ENTRIES = 800;
 const DB_NAME = "workdesk-handles";
 const STORE_NAME = "handles";
 
+export type PermissionMode = "read" | "readwrite";
+
 type DirectoryHandle = FileSystemDirectoryHandle & {
     values(): AsyncIterableIterator<FileSystemDirectoryHandle | FileSystemFileHandle>;
-    queryPermission?(descriptor: { mode: "read" }): Promise<PermissionState>;
-    requestPermission?(descriptor: { mode: "read" }): Promise<PermissionState>;
+    queryPermission?(descriptor: { mode: PermissionMode }): Promise<PermissionState>;
+    requestPermission?(descriptor: { mode: PermissionMode }): Promise<PermissionState>;
 };
 
-type DirectoryPicker = (options?: { mode?: "read"; id?: string }) => Promise<FileSystemDirectoryHandle>;
+type DirectoryPicker = (options?: { mode?: PermissionMode; id?: string }) => Promise<FileSystemDirectoryHandle>;
 
 export function directoryPicker(): DirectoryPicker | undefined {
     return (window as Window & { showDirectoryPicker?: DirectoryPicker }).showDirectoryPicker;
@@ -102,12 +104,12 @@ export function dropHandle(id: string): Promise<undefined> {
 }
 
 // 授权状态只能查询，弹出授权框必须由用户点击触发。
-export async function permission(handle: FileSystemDirectoryHandle, request: boolean): Promise<boolean> {
+export async function permission(handle: FileSystemDirectoryHandle, request: boolean, mode: PermissionMode = "read"): Promise<boolean> {
     const target = handle as DirectoryHandle;
     if (!target.queryPermission) return true;
-    if ((await target.queryPermission({ mode: "read" })) === "granted") return true;
+    if ((await target.queryPermission({ mode })) === "granted") return true;
     if (!request) return false;
-    return (await target.requestPermission?.({ mode: "read" })) === "granted";
+    return (await target.requestPermission?.({ mode })) === "granted";
 }
 
 export function entriesOf(files: Iterable<File>, prefix = ""): ShelfEntry[] {
@@ -121,14 +123,20 @@ export function entriesOf(files: Iterable<File>, prefix = ""): ShelfEntry[] {
     }));
 }
 
-// 只列一层，拖拽需要真实 File；getFile 只拿句柄不读字节，可以并发预取。
-export async function listDirectory(handle: FileSystemDirectoryHandle): Promise<ShelfEntry[]> {
+// 只列一层文件句柄；不读字节，供需要按需取内容的场景（文件夹卡片缩略图）。
+export async function listFileHandles(handle: FileSystemDirectoryHandle, limit = MAX_ENTRIES): Promise<FileSystemFileHandle[]> {
     const handles: FileSystemFileHandle[] = [];
     for await (const entry of (handle as DirectoryHandle).values()) {
         if (entry.kind !== "file" || entry.name.startsWith(".")) continue;
         handles.push(entry as FileSystemFileHandle);
-        if (handles.length >= MAX_ENTRIES) break;
+        if (handles.length >= limit) break;
     }
+    return handles;
+}
+
+// 只列一层，拖拽需要真实 File；getFile 只拿句柄不读字节，可以并发预取。
+export async function listDirectory(handle: FileSystemDirectoryHandle): Promise<ShelfEntry[]> {
+    const handles = await listFileHandles(handle);
     const entries = await Promise.all(handles.map(async (fileHandle): Promise<ShelfEntry | null> => {
         try {
             const file = await fileHandle.getFile();

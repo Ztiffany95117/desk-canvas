@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { z } from "zod";
 import { memo } from "react";
 import { ExtensionRegistry, PluginScope, contribute, defineCapability, defineExtensionPoint, type ScopeBinding } from "../src/runtime/index";
-import { nodes, menus, pages, themes, layouts, agentTools, syncTransports } from "../src/builtin";
+import { nodes, menus, pages, themes, layouts, agentTools, syncTransports, canvasOverlays } from "../src/builtin";
 
 const binding = (): ScopeBinding => ({ kind: "view", workspaceId: "workspace", projectId: "project", viewId: "view", signal: new AbortController().signal });
 const point = defineExtensionPoint({ id: "provider:tools", schema: z.object({ title: z.string() }) });
@@ -116,6 +116,8 @@ test("内置扩展点按固定作用域校验贡献", () => {
     assert.equal(themes.schema.safeParse({ id: "x:t", mode: "dark" }).success, false);
     assert.equal(layouts.schema.safeParse({ id: "x:l", name: "布局", description: "说明", Frame: Page }).success, true);
     assert.equal(menus.schema.safeParse({ id: "x:m", locations: ["canvas.toolbar"], transform: () => [] }).success, true);
+    assert.equal(menus.schema.safeParse({ id: "x:m", locations: ["canvas.emptyContext"], transform: () => [] }).success, true);
+    assert.equal(canvasOverlays.scope, "view");
     assert.equal(agentTools.schema.safeParse({ description: "读取", readOnly: true, command: { id: "x:c", scope: "project", input: z.void(), output: z.void() } }).success, true);
     assert.equal(syncTransports.scope, "workspace");
 });

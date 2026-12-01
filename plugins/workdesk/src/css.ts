@@ -53,4 +53,39 @@ export const workdeskCss = `
 .wd-anno-row:hover { background: var(--accent); }
 .wd-anno-row[data-active="true"] { background: var(--accent); }
 .wd-dot { width: 8px; height: 8px; border-radius: 999px; flex: 0 0 auto; }
+.wd-btn { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 7px; border: 1px solid var(--border); background: transparent; color: var(--foreground); font-size: 12px; cursor: pointer; }
+.wd-btn:hover { background: var(--accent); }
+.wd-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.wd-icon-btn { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--muted-foreground); cursor: pointer; }
+.wd-icon-btn:hover { background: var(--accent); color: var(--foreground); }
+.wd-link { display: inline-flex; align-items: center; gap: 3px; border: 0; background: transparent; color: var(--primary); font-size: 12px; cursor: pointer; padding: 2px 4px; border-radius: 5px; }
+.wd-link:hover { background: var(--accent); }
+.wd-row-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wd-row-size { flex: 0 0 auto; color: var(--muted-foreground); font-size: 11px; }
+.wd-folder-card { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; padding: 10px; box-sizing: border-box; }
+.wd-folder-card[data-dragging="true"] { outline: 2px dashed var(--primary); outline-offset: -6px; border-radius: 8px; }
+.wd-folder-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.wd-folder-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; }
+.wd-folder-count { flex: 0 0 auto; color: var(--muted-foreground); font-size: 11px; }
+.wd-folder-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; flex: 1 1 auto; min-height: 0; align-content: start; }
+.wd-folder-thumb { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--muted); }
+.wd-folder-thumb-empty { border: 1px dashed var(--border); background: transparent; }
+.wd-folder-foot { display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: space-between; color: var(--muted-foreground); font-size: 11px; }
+.wd-folder-error { color: #ef4444; }
+.wd-folder-tip { display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; flex: 1 1 auto; padding: 10px; color: var(--muted-foreground); font-size: 12px; text-align: center; }
+.wd-folder-panel { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; font-size: 13px; color: var(--foreground); }
+.wd-folder-panel-head { display: flex; flex-direction: column; gap: 6px; }
+.wd-file-card { display: flex; flex-direction: column; gap: 6px; height: 100%; padding: 12px; box-sizing: border-box; justify-content: center; }
+.wd-file-icon { color: var(--muted-foreground); display: flex; }
+.wd-file-name { font-size: 13px; font-weight: 600; color: var(--foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wd-file-meta { font-size: 11px; color: var(--muted-foreground); }
+.wd-archive { display: flex; flex-direction: column; gap: 8px; padding: 6px 8px 8px; min-width: 220px; }
+.wd-archive-hint { margin: 0; font-size: 11px; color: var(--muted-foreground); }
+.wd-archive-list { display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow-y: auto; }
+.wd-archive-row { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 8px; border: none; border-radius: 6px; background: transparent; color: var(--foreground); text-align: left; cursor: pointer; font-size: 12px; }
+.wd-archive-row:hover { background: var(--accent); }
+.wd-archive-row:disabled { opacity: 0.5; cursor: default; }
+.wd-archive-note { margin: 0; font-size: 11px; color: var(--muted-foreground); }
+.wd-spin { animation: wd-spin 900ms linear infinite; }
+@keyframes wd-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 `;

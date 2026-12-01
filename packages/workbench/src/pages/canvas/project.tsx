@@ -1064,8 +1064,9 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const preventCanvasContextMenu = useCallback((event: ReactMouseEvent) => {
         if ((event.target as HTMLElement).closest("[data-node-id]")) return;
         event.preventDefault();
-        setContextMenu(null);
-    }, []);
+        const world = screenToCanvas(event.clientX, event.clientY);
+        setContextMenu({ type: "canvas", x: event.clientX, y: event.clientY, worldX: world.x, worldY: world.y });
+    }, [screenToCanvas]);
 
     const handleAssetInsert = useCallback(async (asset: CanvasAssetInput, signal: AbortSignal) => {
         await executeCommand(canvasInsertAsset, { asset, position: getCanvasCenter!() }, { ...commandOptions, signal });

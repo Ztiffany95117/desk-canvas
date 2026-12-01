@@ -17,7 +17,7 @@ const callback = z.custom<(...args: any[]) => any>((value) => typeof value === "
 const component = z.custom<ElementType>((value) => isValidElementType(value));
 const id = z.string().min(1);
 const title = z.string();
-const menuLocations = z.enum(["canvas.projectMenu", "canvas.toolbar", "canvas.extensions", "canvas.zoomControls", "canvas.nodeToolbar", "canvas.selectionToolbar", "canvas.create", "canvas.connectionCreate", "canvas.nodeContext", "canvas.connectionContext"]);
+const menuLocations = z.enum(["canvas.projectMenu", "canvas.toolbar", "canvas.extensions", "canvas.zoomControls", "canvas.nodeToolbar", "canvas.selectionToolbar", "canvas.create", "canvas.connectionCreate", "canvas.nodeContext", "canvas.connectionContext", "canvas.emptyContext"]);
 
 function point<T>(name: string, scope: PluginScopeKind, schema: z.ZodType<T>) {
     return defineHostPoint<T>(`builtin:${name}`, scope, schema);
