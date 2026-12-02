@@ -267,7 +267,7 @@ const onFiles = (event: Event) => {
 window.addEventListener("canvas:files-drop", onFiles);
 ```
 
-- 文本节点导出为 `.txt`，图片/音视频导出原始资源；其余节点不生成文件，但 `detail.nodes` 会带上被拖节点的快照，插件可按自己的 `metadata` 取文件（如工作台的文件节点从插件存储读取）。
+- 文本节点导出为 `.txt`，图片/音视频导出原始资源；其余节点不生成文件，但 `detail.nodes` 会带上被拖节点的快照，插件可按自己的 `metadata` 取文件（如工作台的文件节点从插件存储读取），也可以整类接管插件自有节点的语义（如文件夹卡片在目标目录里新建同名子文件夹再复制内容）。
 - 拖到接收区域上方时，宿主会给该元素加 `data-canvas-file-drop-active="true"`，可用来做悬停高亮。
 - 写完后请派发 `canvas:files-drop-result`：`detail: { ok: true }` 表示成功，宿主让没有从画布移除的节点复原；`{ ok: false, error }` 表示失败，宿主把节点复原并提示错误。
 - 内容已经写入的节点需要插件自己从画布删掉（如 `canvas.transact([{ type: "delete_node", ids }])`），宿主不会自动删除。
