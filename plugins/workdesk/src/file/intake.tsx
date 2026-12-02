@@ -14,13 +14,20 @@ export const SHELF_DROP_EVENT = "workdesk:shelf-drop";
 const FOLDER_CHANGED_EVENT = "workdesk:folder-changed";
 /** 宿主在节点拖放结束时派发，detail.files 由画布节点内容转换而来。 */
 const CANVAS_FILES_EVENT = "canvas:files-drop";
+/** 写完（或失败）后回执：宿主据此复原或让被拖动的节点消失。 */
+const CANVAS_FILES_RESULT_EVENT = "canvas:files-drop-result";
+
+type CanvasDropNode = { id: string; type: string; metadata?: Record<string, unknown>; fileCount?: number };
 
 async function writeIntoFolder(folderId: string, files: readonly File[]) {
     try {
         const resolved = await resolveHandle(folderId, "readwrite", true);
-        if (!resolved.ok) throw new Error("文件夹授权已失效，请重新授权");
-        if (files.length > 0) await writeFiles(resolved.handle, files);
+        if (!resolved.ok) throw new Error(resolved.reason === "missing" ? "文件夹已失效，请重新添加文件夹卡片" : "文件夹授权已失效，请重新授权");
+        if (files.length === 0) throw new Error("没有可写入的文件");
+        const result = await writeFiles(resolved.handle, files);
+        if (result.names.length === 0) throw new Error(result.failed[0]?.error || "写入失败");
         window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId } }));
+        return result;
     } catch (error) {
         window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId, error: error instanceof Error ? error.message : String(error) } }));
         throw error;
@@ -127,24 +134,40 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
             });
         };
 
-        // 画布里的节点拖到文件夹卡片上松手：宿主已把节点内容转成文件。
+        // 画布里的节点拖到文件夹卡片上松手：宿主已把节点内容转成文件，写完后删掉源节点。
         const onCanvasFiles = (event: Event) => {
-            const detail = (event as CustomEvent<{ files?: File[]; nodes?: { type: string; metadata?: Record<string, unknown> }[] }>).detail;
+            const detail = (event as CustomEvent<{ files?: File[]; nodes?: CanvasDropNode[] }>).detail;
             const target = event.target instanceof Element ? event.target : null;
             const folderId = target?.closest("[data-workdesk-folder]")?.getAttribute("data-workdesk-folder");
             if (!folderId) return;
             event.preventDefault();
             void (async () => {
+                const nodes = detail?.nodes ?? [];
                 const files = [...(detail?.files ?? [])];
-                // 工作台的文件节点把本体存在插件存储里，按 metadata 取回。
-                for (const node of detail?.nodes ?? []) {
-                    if (node.type !== FILE_NODE) continue;
-                    const meta = fileMeta(node.metadata);
-                    const blob = meta ? await ctx.files.read(meta.storageKey) : null;
-                    if (meta && blob) files.push(new File([blob], meta.name, { type: meta.mimeType || blob.type || "application/octet-stream" }));
+                // 宿主按节点顺序产出文件；逐个节点写，写成功的才从画布删掉。
+                const batches = nodes.map((node) => ({ node, files: files.splice(0, node.fileCount ?? 0) }));
+                const consumed: string[] = [];
+                let failure: unknown = null;
+                for (const batch of batches) {
+                    // 工作台的文件节点把本体存在插件存储里，按 metadata 取回。
+                    if (batch.node.type === FILE_NODE) {
+                        const meta = fileMeta(batch.node.metadata);
+                        const blob = meta ? await ctx.files.read(meta.storageKey) : null;
+                        if (meta && blob) batch.files.push(new File([blob], meta.name, { type: meta.mimeType || blob.type || "application/octet-stream" }));
+                    }
+                    if (batch.files.length === 0) continue;
+                    try {
+                        await writeIntoFolder(folderId, batch.files);
+                        consumed.push(batch.node.id);
+                    } catch (error) {
+                        failure = error;
+                    }
                 }
-                if (!files.length) return;
-                await writeIntoFolder(folderId, files);
+                if (consumed.length > 0) await canvas.transact([{ type: "delete_node", ids: consumed }]);
+                window.dispatchEvent(new CustomEvent(CANVAS_FILES_RESULT_EVENT, {
+                    detail: consumed.length > 0 ? { ok: true } : { ok: false, error: failure instanceof Error ? failure.message : "没有可写入的文件" },
+                }));
+                if (consumed.length === 0 && failure) throw failure;
             })().catch((error) => console.error("[workdesk] 画布文件写入失败", error));
         };
 

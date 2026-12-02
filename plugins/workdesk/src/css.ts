@@ -73,6 +73,9 @@ export const workdeskCss = `
 .wd-row-size { flex: 0 0 auto; color: var(--muted-foreground); font-size: 11px; }
 .wd-folder-card { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; padding: 10px; box-sizing: border-box; }
 .wd-folder-card[data-dragging="true"] { outline: 2px dashed var(--primary); outline-offset: -6px; border-radius: 8px; }
+.wd-folder-card[data-canvas-file-drop-active="true"] { outline: 2px solid var(--primary); outline-offset: -6px; border-radius: 8px; background: color-mix(in oklab, var(--primary) 8%, transparent); }
+.wd-folder-card[data-receive="true"] { animation: wd-folder-receive 420ms cubic-bezier(.22, 1, .36, 1); }
+@keyframes wd-folder-receive { 0% { transform: scale(.96); } 55% { transform: scale(1.02); } 100% { transform: scale(1); } }
 .wd-folder-body { display: flex; flex-direction: column; gap: 6px; flex: 1 1 auto; min-height: 0; }
 .wd-folder-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .wd-folder-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; }

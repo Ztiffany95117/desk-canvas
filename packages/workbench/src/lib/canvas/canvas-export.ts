@@ -38,18 +38,23 @@ export async function exportCanvasNodes(targets: readonly CanvasNodeFileTarget[]
     saveAs(zip, `画布元素-${targets.length}个.zip`);
 }
 
-/** 把画布节点转成可写入磁盘的文件；没有可导出资源的节点会被跳过。 */
-export async function canvasNodeFiles(targets: readonly CanvasNodeFileTarget[], signal: AbortSignal) {
+/** 逐个节点转成文件并保留节点 id；没有可导出资源的节点会被跳过。 */
+export async function canvasNodeFileGroups(targets: readonly CanvasNodeFileTarget[], signal: AbortSignal) {
     const nameFile = createNameMaker();
-    const files: File[] = [];
+    const groups: { nodeId: string; file: File }[] = [];
     for (const { node, resource } of targets) {
         signal.throwIfAborted();
         const converted = await convertNode(node, resource, signal);
         if (!converted) continue;
         const type = typeof converted.data === "string" ? "text/plain" : converted.data.type || "application/octet-stream";
-        files.push(new File([converted.data], nameFile(converted.title, converted.ext), { type }));
+        groups.push({ nodeId: node.id, file: new File([converted.data], nameFile(converted.title, converted.ext), { type }) });
     }
-    return files;
+    return groups;
+}
+
+/** 把画布节点转成可写入磁盘的文件；没有可导出资源的节点会被跳过。 */
+export async function canvasNodeFiles(targets: readonly CanvasNodeFileTarget[], signal: AbortSignal) {
+    return (await canvasNodeFileGroups(targets, signal)).map(({ file }) => file);
 }
 
 async function convertNode(node: ReadonlyCanvasNode, resource: ReturnType<typeof readNodeResource>, signal: AbortSignal) {

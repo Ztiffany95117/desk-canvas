@@ -43,7 +43,7 @@ import { readMediaBlob } from "@workbench/services/file-storage";
 import { readVideoPlayhead } from "@workbench/components/media-player";
 import type { CanvasDocumentOp } from "@infinite-canvas/shared/canvas/ops/apply";
 import { isNodeLocked, isNodeVisible, sortNodesByLayer } from "@infinite-canvas/shared/canvas/ops/layers";
-import { dropCanvasNodesAsFiles, findFileDropZone } from "@workbench/lib/canvas/node-file-drop";
+import { dropCanvasNodesAsFiles, findFileDropZone, setFileDropActive } from "@workbench/lib/canvas/node-file-drop";
 import { useAgentBridge } from "@workbench/pages/canvas/hooks/use-agent-bridge";
 import { createNodePanelSelection, usePluginHost, type OpenNodePanel } from "@workbench/pages/canvas/hooks/use-plugin-host";
 import { useNodeGeneration } from "@workbench/pages/canvas/hooks/use-node-generation";
@@ -775,6 +775,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         nodeDraggingRef.current = false;
         setIsNodeDragging(false);
         setDropTargetGroupId(null);
+        setFileDropActive(null);
         if (dragRef.current.hasMoved && clientX != null && clientY != null) {
             try {
                 previewRef.current!.update((document) => {
@@ -853,6 +854,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                         return initial ? { ...node, position: { x: initial.x + dx, y: initial.y + dy } } : node;
                     });
                     setDropTargetGroupId(findGroupDropTarget(movedIds, previewNodes)?.id || null);
+                    setFileDropActive(findFileDropZone(event.clientX, event.clientY, movedIds));
                     try { previewRef.current!.update((document) => ({ ...document, nodes:
                         document.nodes.map((node) => {
                             const initial = initialPositions.get(node.id);
