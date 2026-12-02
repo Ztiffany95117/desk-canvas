@@ -10,6 +10,8 @@ import { exportProjectArchive } from "./work-archive";
 import type { CanvasProject } from "@workbench/stores/canvas/use-canvas-store";
 import type { readNodeResource } from "./node-registry";
 
+export type CanvasNodeFileTarget = { node: ReadonlyCanvasNode; resource: ReturnType<typeof readNodeResource> };
+
 export async function exportCanvasProjects(projects: readonly ReadonlySnapshot<CanvasProject>[], fileName = "无限画布", signal = new AbortController().signal) {
     signal.throwIfAborted();
     const zip = await exportProjectArchive(projects, signal);
@@ -17,36 +19,59 @@ export async function exportCanvasProjects(projects: readonly ReadonlySnapshot<C
     saveAs(zip, `${safeFileName(fileName)}.zip`);
 }
 
-export async function exportCanvasNodes(targets: readonly { node: ReadonlyCanvasNode; resource: ReturnType<typeof readNodeResource> }[], signal: AbortSignal) {
+export async function exportCanvasNodes(targets: readonly CanvasNodeFileTarget[], signal: AbortSignal) {
     signal.throwIfAborted();
-    const used = new Set<string>();
-    const uniqueName = (base: string, ext: string) => {
-        const safe = safeFileName(base) || "元素";
-        let name = `${safe}.${ext}`;
-        for (let i = 1; used.has(name); i += 1) name = `${safe}-${i}.${ext}`;
-        used.add(name);
-        return name;
-    };
-
+    const nameFile = createNameMaker();
     const results = await Promise.allSettled(targets.map(async ({ node, resource }) => {
         signal.throwIfAborted();
-        const title = node.title || node.type;
-        if (!resource) return { title, ext: "json", data: JSON.stringify(serializeStorageData(node), null, 2) };
-        if (resource.kind === "text") return { title, ext: "txt", data: resource.text! };
-        const blob = resource.kind === "image"
-            ? await readImageBlob(resource.storageKey, resource.url, { signal })
-            : await readMediaBlob(resource.storageKey, resource.url, { signal });
-        return { title, ext: fileExtension(blob.type, resource.storageKey ?? ""), data: blob };
+        const converted = await convertNode(node, resource, signal);
+        return converted ?? { title: node.title || node.type, ext: "json", data: JSON.stringify(serializeStorageData(node), null, 2) };
     }));
     signal.throwIfAborted();
     const files = results.map((result) => {
         if (result.status === "rejected") throw result.reason;
         const { title, ext, data } = result.value;
-        return { name: uniqueName(title, ext), data };
+        return { name: nameFile(title, ext), data };
     });
     const zip = await createZip(files);
     signal.throwIfAborted();
     saveAs(zip, `画布元素-${targets.length}个.zip`);
+}
+
+/** 把画布节点转成可写入磁盘的文件；没有可导出资源的节点会被跳过。 */
+export async function canvasNodeFiles(targets: readonly CanvasNodeFileTarget[], signal: AbortSignal) {
+    const nameFile = createNameMaker();
+    const files: File[] = [];
+    for (const { node, resource } of targets) {
+        signal.throwIfAborted();
+        const converted = await convertNode(node, resource, signal);
+        if (!converted) continue;
+        const type = typeof converted.data === "string" ? "text/plain" : converted.data.type || "application/octet-stream";
+        files.push(new File([converted.data], nameFile(converted.title, converted.ext), { type }));
+    }
+    return files;
+}
+
+async function convertNode(node: ReadonlyCanvasNode, resource: ReturnType<typeof readNodeResource>, signal: AbortSignal) {
+    if (!resource) return null;
+    const title = node.title || node.type;
+    if (resource.kind === "text") return { title, ext: "txt", data: resource.text ?? "" };
+    const blob = resource.kind === "image"
+        ? await readImageBlob(resource.storageKey, resource.url, { signal })
+        : await readMediaBlob(resource.storageKey, resource.url, { signal });
+    return { title, ext: fileExtension(blob.type, resource.storageKey ?? ""), data: blob };
+}
+
+function createNameMaker() {
+    const used = new Set<string>();
+    return (base: string, ext: string) => {
+        const stem = base.replace(new RegExp(`\\.${ext}$`, "i"), "");
+        const safe = safeFileName(stem) || "元素";
+        let name = `${safe}.${ext}`;
+        for (let i = 1; used.has(name); i += 1) name = `${safe}-${i}.${ext}`;
+        used.add(name);
+        return name;
+    };
 }
 
 function safeFileName(value: string) {

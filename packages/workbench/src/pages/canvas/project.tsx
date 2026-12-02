@@ -43,6 +43,7 @@ import { readMediaBlob } from "@workbench/services/file-storage";
 import { readVideoPlayhead } from "@workbench/components/media-player";
 import type { CanvasDocumentOp } from "@infinite-canvas/shared/canvas/ops/apply";
 import { isNodeLocked, isNodeVisible, sortNodesByLayer } from "@infinite-canvas/shared/canvas/ops/layers";
+import { dropCanvasNodesAsFiles, findFileDropZone } from "@workbench/lib/canvas/node-file-drop";
 import { useAgentBridge } from "@workbench/pages/canvas/hooks/use-agent-bridge";
 import { createNodePanelSelection, usePluginHost, type OpenNodePanel } from "@workbench/pages/canvas/hooks/use-plugin-host";
 import { useNodeGeneration } from "@workbench/pages/canvas/hooks/use-node-generation";
@@ -75,7 +76,7 @@ import {
     isAudioFile,
     resetInterruptedGeneration,
 } from "@workbench/lib/canvas/canvas-generation-helpers";
-import { getNodeDefinition, useNodeRegistryVersion } from "@workbench/lib/canvas/node-registry";
+import { getNodeDefinition, readNodeResource, useNodeRegistryVersion } from "@workbench/lib/canvas/node-registry";
 import { registerBuiltinNodes } from "@workbench/components/canvas/nodes/builtin-nodes";
 import { CanvasRefreshShell } from "@workbench/components/canvas/canvas-refresh-shell";
 import { ConnectionCreateMenu, NodeCreateMenu, type PendingConnectionCreate } from "@workbench/components/canvas/canvas-create-menus";
@@ -792,6 +793,19 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                 });
                 previewRef.current!.commit({ kind: "ui" });
             } catch (error) { if (!session.signal.aborted) console.error("[canvas] drag cancelled", error); }
+            // 拖到文件夹这类节点上松手时，把节点内容转成文件交给插件处理。
+            try {
+                const zone = findFileDropZone(clientX, clientY, movedIds);
+                if (zone) {
+                    const dragged = session.getSnapshot().nodes.filter((node) => movedIds.has(node.id));
+                    const targets = dragged.map((node) => ({ node, resource: readNodeResource(node, "export", commandOptions.scope) }));
+                    void dropCanvasNodesAsFiles(zone, targets, session.signal).catch((error) => {
+                        if (!session.signal.aborted) void toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error);
+                    });
+                }
+            } catch (error) {
+                if (!session.signal.aborted) void toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error);
+            }
         } else {
             try { previewRef.current?.cancel(); }
             catch (error) { if (!session.signal.aborted) console.error("[canvas] drag cancelled", error); }
@@ -816,7 +830,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                 }
             }
         }
-    }, [focusNode]);
+    }, [commandOptions, focusNode, session]);
 
     const handleGlobalMouseMove = useCallback(
         (event: MouseEvent) => {
