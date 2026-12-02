@@ -93,7 +93,14 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
                 }
                 if (folderElement) {
                     const folderId = folderElement.getAttribute("data-workdesk-folder");
-                    if (folderId) await writeIntoFolder(folderId, files);
+                    if (folderId) {
+                        // 只读卡片直接给提示，不去申请写入授权。
+                        if (folderElement.getAttribute("data-workdesk-folder-mode") !== "readwrite") {
+                            window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId, error: "这个文件夹是只读的，无法写入" } }));
+                        } else {
+                            await writeIntoFolder(folderId, files);
+                        }
+                    }
                     return;
                 }
 
@@ -138,9 +145,14 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
         const onCanvasFiles = (event: Event) => {
             const detail = (event as CustomEvent<{ files?: File[]; nodes?: CanvasDropNode[] }>).detail;
             const target = event.target instanceof Element ? event.target : null;
-            const folderId = target?.closest("[data-workdesk-folder]")?.getAttribute("data-workdesk-folder");
+            const folderElement = target?.closest("[data-workdesk-folder]") ?? null;
+            const folderId = folderElement?.getAttribute("data-workdesk-folder");
             if (!folderId) return;
             event.preventDefault();
+            if (folderElement?.getAttribute("data-workdesk-folder-mode") !== "readwrite") {
+                window.dispatchEvent(new CustomEvent(CANVAS_FILES_RESULT_EVENT, { detail: { ok: false, error: "这个文件夹是只读的，无法写入" } }));
+                return;
+            }
             void (async () => {
                 const nodes = detail?.nodes ?? [];
                 const files = [...(detail?.files ?? [])];

@@ -134,6 +134,25 @@ export async function listFileHandles(handle: FileSystemDirectoryHandle, limit =
     return handles;
 }
 
+// 收起态只需要几张缩略图：统计文件数但不逐个读，只为前 limit 张图片取 File。
+export async function listPreview(handle: FileSystemDirectoryHandle, limit = 9): Promise<{ count: number; images: File[] }> {
+    const picks: FileSystemFileHandle[] = [];
+    let count = 0;
+    for await (const entry of (handle as DirectoryHandle).values()) {
+        if (entry.kind !== "file" || entry.name.startsWith(".")) continue;
+        count += 1;
+        if (picks.length < limit && kindOf(entry.name) === "image") picks.push(entry as FileSystemFileHandle);
+    }
+    const images = await Promise.all(picks.map(async (fileHandle) => {
+        try {
+            return await fileHandle.getFile();
+        } catch {
+            return null;
+        }
+    }));
+    return { count, images: images.filter((file): file is File => file !== null) };
+}
+
 // 只列一层，拖拽需要真实 File；getFile 只拿句柄不读字节，可以并发预取。
 export async function listDirectory(handle: FileSystemDirectoryHandle): Promise<ShelfEntry[]> {
     const handles = await listFileHandles(handle);

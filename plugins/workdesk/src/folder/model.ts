@@ -87,15 +87,16 @@ type Resolvable = FileSystemDirectoryHandle & { resolve?(handle: FileSystemHandl
 
 // 导出与拖入共用：目标目录里新建同名子目录（重名加序号），再把源目录内容复制进去。
 export async function copyFolderInto(source: FileSystemDirectoryHandle, parent: FileSystemDirectoryHandle, name: string, signal?: AbortSignal): Promise<CopyResult & { name: string }> {
+    // 先判目标位置再建目录，避免拒绝后留下一个空壳文件夹。
+    const resolve = (source as Resolvable).resolve;
+    if (typeof resolve === "function") {
+        const path = await resolve.call(source, parent);
+        if (path) throw new Error(path.length === 0 ? "不能把文件夹复制到它自己里" : "不能把文件夹复制到它自己的子目录里");
+    }
     const taken = new Set<string>();
     for await (const entry of (parent as CopySource).values()) taken.add(entry.name);
     const targetName = uniqueName(name || "文件夹", taken);
     const target = await (parent as CopyTarget).getDirectoryHandle(targetName, { create: true });
-    const resolve = (source as Resolvable).resolve;
-    if (typeof resolve === "function") {
-        const path = await resolve.call(source, target);
-        if (path && path.length > 0) throw new Error("不能把文件夹复制到它自己的子目录里");
-    }
     const result = await copyDirectory(source, target, signal);
     return { ...result, name: targetName };
 }
@@ -146,4 +147,17 @@ export async function registerFolder(handle: FileSystemDirectoryHandle): Promise
     const folderId = crypto.randomUUID();
     await saveHandle(folderId, handle);
     return folderId;
+}
+
+// 同一个目录可以被多次选中：按 handle 身份复用已有 id，避免置物架里堆出重复条目。
+export async function findFolderId(storage: PluginStorage, handle: FileSystemDirectoryHandle): Promise<string | null> {
+    for (const record of await readFolders(storage)) {
+        try {
+            const existing = await loadHandle(record.id);
+            if (existing && await existing.isSameEntry(handle)) return record.id;
+        } catch {
+            // 失效的旧句柄直接跳过。
+        }
+    }
+    return null;
 }
