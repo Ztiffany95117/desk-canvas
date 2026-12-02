@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AudioLines, ChevronRight, File as FileIcon, FileText, Folder as FolderIcon, FolderOpen, LayoutGrid, List, Maximize2, Minimize2, ShieldCheck, Upload, Video } from "lucide-react";
+import { AudioLines, ChevronRight, File as FileIcon, FileText, Folder as FolderIcon, FolderOpen, FolderOutput, LayoutGrid, List, Maximize2, Minimize2, ShieldCheck, Upload, Video } from "lucide-react";
 import type { CanvasNodeContext, CanvasNodeDefinition } from "@infinite-canvas/plugin-sdk";
-import { formatSize, kindOf, listChildren, listFileHandles, type ShelfKind } from "../shelf/model";
-import { FOLDER_NODE, FOLDER_SIZE, folderMeta, resolveHandle, writeFiles, type FolderMeta } from "./model";
+import { directoryPicker, formatSize, kindOf, listChildren, listFileHandles, type ShelfKind } from "../shelf/model";
+import { FOLDER_NODE, FOLDER_SIZE, copyDirectory, folderMeta, resolveHandle, writeFiles, type FolderMeta } from "./model";
 
 type Entry = { name: string; kind: ShelfKind; size: number };
 type FolderState = { status: "loading" | "ready" | "auth" | "missing" | "error"; message?: string; entries: Entry[]; previews: string[] };
@@ -93,8 +93,20 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     const [revision, setRevision] = useState(0);
     const [stack, setStack] = useState<{ name: string; handle: FileSystemDirectoryHandle }[]>([]);
     const [kids, setKids] = useState<{ folders: { name: string; handle: FileSystemDirectoryHandle }[]; entries: Entry[]; urls: string[] } | null>(null);
+    const [exporting, setExporting] = useState(false);
+    const [notice, setNotice] = useState("");
+    const [receive, setReceive] = useState(false);
+    const noticeTimer = useRef<number | undefined>(undefined);
 
     const current = stack.length ? stack[stack.length - 1].handle : undefined;
+
+    useEffect(() => {
+        if (!receive) return;
+        const timer = window.setTimeout(() => setReceive(false), 420);
+        return () => window.clearTimeout(timer);
+    }, [receive]);
+
+    useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
 
     // 双击卡片：像手机桌面一样把文件夹展开成网格/详情视图，同时把卡片放大。
     const toggleOpen = () => {
@@ -157,12 +169,51 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
             if (detail?.folderId !== folderId) return;
             if (detail.error) { ctx.updateMetadata({ lastError: detail.error }); return; }
             ctx.updateMetadata({ lastError: undefined });
+            setReceive(true);
             refresh();
             setRevision((value) => value + 1);
         };
         window.addEventListener("workdesk:folder-changed", onChanged);
         return () => window.removeEventListener("workdesk:folder-changed", onChanged);
     }, [ctx, meta?.folderId, refresh]);
+
+    // 拖入瞬间先抖一下卡片，写盘结果再由 folder-changed 驱动。
+    useEffect(() => {
+        const folderId = meta?.folderId;
+        if (!folderId) return;
+        const onDrop = (event: Event) => {
+            const target = event.target instanceof HTMLElement ? event.target : null;
+            if (target?.dataset.workdeskFolder === folderId) setReceive(true);
+        };
+        window.addEventListener("canvas:files-drop", onDrop);
+        return () => window.removeEventListener("canvas:files-drop", onDrop);
+    }, [meta?.folderId]);
+
+    // 导出：选一个本机目录，把卡片对应目录的内容（含子目录）复制过去，同名文件不覆盖。
+    const exportTo = async () => {
+        if (!meta || exporting) return;
+        const pick = directoryPicker();
+        if (!pick) {
+            ctx.updateMetadata({ lastError: "当前浏览器不支持选择本机文件夹，请使用 Chrome" });
+            return;
+        }
+        setExporting(true);
+        try {
+            const destination = await pick({ mode: "readwrite", id: "workdesk-folder-export" });
+            const resolved = await resolveHandle(meta.folderId, "read", true);
+            if (!resolved.ok) throw new Error(resolved.reason === "missing" ? "文件夹已失效，请重新添加文件夹卡片" : "需要文件夹的读取授权");
+            const result = await copyDirectory(resolved.handle, destination, ctx.plugin.signal);
+            ctx.updateMetadata({ lastError: result.failed.length ? `有 ${result.failed.length} 个文件导出失败` : undefined });
+            setNotice(`已导出 ${result.files} 个文件`);
+            window.clearTimeout(noticeTimer.current);
+            noticeTimer.current = window.setTimeout(() => setNotice(""), 2500);
+        } catch (error) {
+            if (error instanceof DOMException && error.name === "AbortError") return;
+            ctx.updateMetadata({ lastError: error instanceof Error ? error.message : String(error) });
+        } finally {
+            setExporting(false);
+        }
+    };
 
     const openFile = (name: string) => {
         const handle = current ?? stack[0]?.handle;
@@ -184,6 +235,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         data-canvas-file-drop="true"
         data-dragging={dragging ? "true" : "false"}
         data-open={open ? "true" : "false"}
+        data-receive={receive ? "true" : "false"}
         onDoubleClick={(event) => { event.stopPropagation(); toggleOpen(); }}
         onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); setDragging(true); }}
         onDragLeave={() => setDragging(false)}
@@ -197,6 +249,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                 void store(files);
             }} />
             <button type="button" className="wd-icon-btn" title="放入文件" aria-label="放入文件" disabled={busy || meta?.mode !== "readwrite"} onClick={(event) => { event.stopPropagation(); input.current?.click(); }}><Upload size={13} /></button>
+            <button type="button" className="wd-icon-btn" title="导出到文件夹" aria-label="导出到文件夹" disabled={exporting || !meta} onClick={(event) => { event.stopPropagation(); void exportTo(); }}><FolderOutput size={13} /></button>
             <button type="button" className="wd-icon-btn" title={open ? "收起文件夹" : "展开文件夹"} onClick={(event) => { event.stopPropagation(); toggleOpen(); }}>{open ? <Minimize2 size={13} /> : <Maximize2 size={13} />}</button>
             {open ? <button type="button" className="wd-icon-btn" title="切换网格/详情" onClick={(event) => { event.stopPropagation(); setView(view === "grid" ? "list" : "grid"); }}>{view === "grid" ? <List size={13} /> : <LayoutGrid size={13} />}</button> : null}
         </div>
@@ -232,8 +285,8 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                 </>}
             </div>
         </div>}
-        {busy || error ? <div className="wd-folder-foot">
-            <span>{busy ? "正在写入…" : ""}</span>
+        {busy || exporting || notice || error ? <div className="wd-folder-foot">
+            <span>{busy ? "正在写入…" : exporting ? "正在导出…" : notice}</span>
             {error ? <span className="wd-folder-error">{error}</span> : null}
         </div> : null}
     </div>;

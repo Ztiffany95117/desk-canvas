@@ -72,6 +72,51 @@ export async function writeFiles(handle: FileSystemDirectoryHandle, files: reado
     return { names, failed };
 }
 
+type CopySource = FileSystemDirectoryHandle & {
+    values(): AsyncIterableIterator<FileSystemDirectoryHandle | FileSystemFileHandle>;
+};
+
+type CopyTarget = FileSystemDirectoryHandle & {
+    getDirectoryHandle(name: string, options: { create: boolean }): Promise<FileSystemDirectoryHandle>;
+    getFileHandle(name: string, options: { create: boolean }): Promise<FileSystemFileHandle>;
+};
+
+export type CopyResult = { files: number; failed: { name: string; error: string }[] };
+
+// 复制目录内容到目标目录：同名文件按 uniqueName 另存，同名子目录直接合并。
+export async function copyDirectory(source: FileSystemDirectoryHandle, target: FileSystemDirectoryHandle, signal?: AbortSignal): Promise<CopyResult> {
+    const taken = await folderFileNames(target);
+    const failed: CopyResult["failed"] = [];
+    let files = 0;
+    for await (const entry of (source as CopySource).values()) {
+        signal?.throwIfAborted();
+        if (entry.kind === "directory") {
+            try {
+                const child = await (target as CopyTarget).getDirectoryHandle(entry.name, { create: true });
+                const nested = await copyDirectory(entry as FileSystemDirectoryHandle, child, signal);
+                files += nested.files;
+                failed.push(...nested.failed);
+            } catch (error) {
+                if (signal?.aborted) throw error;
+                failed.push({ name: entry.name, error: error instanceof Error ? error.message : String(error) });
+            }
+            continue;
+        }
+        try {
+            const file = await (entry as FileSystemFileHandle).getFile();
+            const name = uniqueName(file.name, taken);
+            const writable = await (await (target as CopyTarget).getFileHandle(name, { create: true })).createWritable();
+            await writable.write(file);
+            await writable.close();
+            taken.add(name);
+            files += 1;
+        } catch (error) {
+            failed.push({ name: entry.name, error: error instanceof Error ? error.message : String(error) });
+        }
+    }
+    return { files, failed };
+}
+
 // 文件夹卡片和置物架共用同一份文件夹清单，卡片新建后置物架里也能看到。
 export async function rememberFolder(storage: PluginStorage, handle: FileSystemDirectoryHandle, folderId: string): Promise<void> {
     const folders = await readFolders(storage);
