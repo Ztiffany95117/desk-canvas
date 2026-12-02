@@ -3,7 +3,7 @@ import { canvasImportMedia } from "@infinite-canvas/plugin-sdk/builtin";
 import type { CanvasOverlayView, PluginContext } from "@infinite-canvas/plugin-sdk";
 import { FILE_NODE, FOLDER_NODE, FOLDER_SIZE, registerFolder, rememberFolder, resolveHandle, writeFiles } from "../folder/model";
 import { FOLDER_DROP_EVENT } from "../shelf/drag";
-import { isMediaFile, storeIncomingFile } from "./model";
+import { fileMeta, isMediaFile, storeIncomingFile } from "./model";
 
 type AddNodeOp = { type: "add_node"; node: { id: string; type: string; title: string; position: { x: number; y: number }; width: number; height: number; metadata: Record<string, unknown> } };
 type HandleItem = DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> };
@@ -129,12 +129,23 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
 
         // 画布里的节点拖到文件夹卡片上松手：宿主已把节点内容转成文件。
         const onCanvasFiles = (event: Event) => {
-            const files = (event as CustomEvent<{ files?: File[] }>).detail?.files;
+            const detail = (event as CustomEvent<{ files?: File[]; nodes?: { type: string; metadata?: Record<string, unknown> }[] }>).detail;
             const target = event.target instanceof Element ? event.target : null;
             const folderId = target?.closest("[data-workdesk-folder]")?.getAttribute("data-workdesk-folder");
-            if (!folderId || !files?.length) return;
+            if (!folderId) return;
             event.preventDefault();
-            void writeIntoFolder(folderId, files).catch((error) => console.error("[workdesk] 画布文件写入失败", error));
+            void (async () => {
+                const files = [...(detail?.files ?? [])];
+                // 工作台的文件节点把本体存在插件存储里，按 metadata 取回。
+                for (const node of detail?.nodes ?? []) {
+                    if (node.type !== FILE_NODE) continue;
+                    const meta = fileMeta(node.metadata);
+                    const blob = meta ? await ctx.files.read(meta.storageKey) : null;
+                    if (meta && blob) files.push(new File([blob], meta.name, { type: meta.mimeType || blob.type || "application/octet-stream" }));
+                }
+                if (!files.length) return;
+                await writeIntoFolder(folderId, files);
+            })().catch((error) => console.error("[workdesk] 画布文件写入失败", error));
         };
 
         // 置物架里拖出的文件夹：句柄进不了 DataTransfer，改用自定义事件。

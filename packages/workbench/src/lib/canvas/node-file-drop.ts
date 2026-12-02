@@ -1,3 +1,4 @@
+import type { ReadonlyCanvasNode } from "@infinite-canvas/plugin-sdk";
 import { canvasNodeFiles, type CanvasNodeFileTarget } from "./canvas-export";
 
 /** 拖动画布节点时，命中落点最上层节点里的 `[data-canvas-file-drop]` 区域。 */
@@ -14,8 +15,10 @@ export function findFileDropZone(clientX: number, clientY: number, ignoredNodeId
 }
 
 /** 把节点转成 File[]，以 DOM 事件交给目标插件节点处理（插件负责写盘与刷新）。 */
-export async function dropCanvasNodesAsFiles(zone: HTMLElement, targets: readonly CanvasNodeFileTarget[], signal: AbortSignal) {
+export async function dropCanvasNodesAsFiles(zone: HTMLElement, targets: readonly CanvasNodeFileTarget[], nodes: readonly ReadonlyCanvasNode[], signal: AbortSignal) {
     const files = await canvasNodeFiles(targets, signal);
-    if (!files.length) return;
-    zone.dispatchEvent(new CustomEvent("canvas:files-drop", { bubbles: true, cancelable: true, detail: { files } }));
+    // 插件自有节点（例如工作台的文件节点）没有画布资源，把节点信息一并交给插件自己取文件。
+    const payload = nodes.map(({ id, type, title, metadata }) => ({ id, type, title, metadata }));
+    if (!files.length && !payload.length) return;
+    zone.dispatchEvent(new CustomEvent("canvas:files-drop", { bubbles: true, cancelable: true, detail: { files, nodes: payload } }));
 }

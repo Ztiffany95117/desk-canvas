@@ -799,7 +799,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                 if (zone) {
                     const dragged = session.getSnapshot().nodes.filter((node) => movedIds.has(node.id));
                     const targets = dragged.map((node) => ({ node, resource: readNodeResource(node, "export", commandOptions.scope) }));
-                    void dropCanvasNodesAsFiles(zone, targets, session.signal).catch((error) => {
+                    void dropCanvasNodesAsFiles(zone, targets, dragged, session.signal).catch((error) => {
                         if (!session.signal.aborted) void toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error);
                     });
                 }

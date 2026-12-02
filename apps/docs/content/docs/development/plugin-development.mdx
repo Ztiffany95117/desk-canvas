@@ -253,7 +253,7 @@ export const note: CanvasNodeDefinition = {
 
 ### 接收拖入的画布节点
 
-节点里的接收区域加上 `data-canvas-file-drop`，用户把其他节点拖到该区域上松手时，宿主会把被拖节点的内容转成文件，并在该元素上派发 `canvas:files-drop`（冒泡，`detail.files` 是 `File[]`）：
+节点里的接收区域加上 `data-canvas-file-drop`，用户把其他节点拖到该区域上松手时，宿主会把被拖节点的内容转成文件，并在该元素上派发 `canvas:files-drop`（冒泡，`detail.files` 是 `File[]`，`detail.nodes` 是被拖节点快照）：
 
 ```tsx
 Content: ({ ctx }) => <div data-canvas-file-drop>把文件拖到这里</div>
@@ -267,7 +267,7 @@ const onFiles = (event: Event) => {
 window.addEventListener("canvas:files-drop", onFiles);
 ```
 
-- 文本节点导出为 `.txt`，图片/音视频导出原始资源；没有可导出资源的节点会被跳过。
+- 文本节点导出为 `.txt`，图片/音视频导出原始资源；其余节点不生成文件，但 `detail.nodes` 会带上被拖节点的快照，插件可按自己的 `metadata` 取文件（如工作台的文件节点从插件存储读取）。
 - 宿主只负责转换与派发事件，写盘、刷新与错误提示都由插件自己处理。
 
 节点上下文 `ctx` 提供：`node`、`theme`、`isSelected`、`updateMetadata`、`updateNode({ title, width, height })`、`transact(ops)`、`getUpstream()`、`getDownstream()`、`getNodes()`、`openPanel()`、`closePanel()`、`models`、`storage`。
