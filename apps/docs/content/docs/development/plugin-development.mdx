@@ -251,6 +251,25 @@ export const note: CanvasNodeDefinition = {
 - 颜色使用 `ctx.theme`（如 `ctx.theme.node.text`、`ctx.theme.node.muted`、`ctx.theme.node.stroke`），不要写死黑白，保证浅色和深色主题都正常。
 - 其他可选字段：`showInCreateMenu`、`hasSourceHandle`、`minimapColor` 等，见 SDK 中的 `CanvasNodeDefinition` 类型。
 
+### 接收拖入的画布节点
+
+节点里的接收区域加上 `data-canvas-file-drop`，用户把其他节点拖到该区域上松手时，宿主会把被拖节点的内容转成文件，并在该元素上派发 `canvas:files-drop`（冒泡，`detail.files` 是 `File[]`）：
+
+```tsx
+Content: ({ ctx }) => <div data-canvas-file-drop>把文件拖到这里</div>
+```
+
+```ts
+const onFiles = (event: Event) => {
+    const files = (event as CustomEvent<{ files: File[] }>).detail.files;
+    // 写入本地磁盘、上传到服务等
+};
+window.addEventListener("canvas:files-drop", onFiles);
+```
+
+- 文本节点导出为 `.txt`，图片/音视频导出原始资源；没有可导出资源的节点会被跳过。
+- 宿主只负责转换与派发事件，写盘、刷新与错误提示都由插件自己处理。
+
 节点上下文 `ctx` 提供：`node`、`theme`、`isSelected`、`updateMetadata`、`updateNode({ title, width, height })`、`transact(ops)`、`getUpstream()`、`getDownstream()`、`getNodes()`、`openPanel()`、`closePanel()`、`models`、`storage`。
 
 想让节点内容能被下游节点作为参考，再贡献一个 `nodeResources`：
