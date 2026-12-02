@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore, type ComponentProps } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
 import { ChevronDown, ChevronUp, Eye, EyeOff, FolderInput, Lock, LockOpen, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { nanoid } from "nanoid";
@@ -19,6 +19,7 @@ export function CanvasLayersTab({ ctx }: ComponentProps<PluginCanvasSideTab["Con
     const layers = snapshot.layers;
     const selectedNodeIds = snapshot.selection.nodeIds;
     const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+    const skipRenameRef = useRef(false);
 
     const counts = useMemo(() => {
         const value = new Map<string, number>();
@@ -42,9 +43,10 @@ export function CanvasLayersTab({ ctx }: ComponentProps<PluginCanvasSideTab["Con
     };
 
     const rename = (layer: CanvasLayer) => {
+        if (skipRenameRef.current) { skipRenameRef.current = false; return; }
         const name = editing?.name.trim();
         setEditing(null);
-        if (!name || name === layer.name) return;
+        if (!name || name === layers.find((item) => item.id === layer.id)?.name) return;
         run([{ type: "update_layer", id: layer.id, patch: { name } }]);
     };
 
@@ -73,8 +75,8 @@ export function CanvasLayersTab({ ctx }: ComponentProps<PluginCanvasSideTab["Con
                 return <div key={layer.id} className="group flex items-center gap-1 rounded-lg py-1 pl-1 pr-1.5 transition hover:bg-black/5 dark:hover:bg-white/5" style={layer.id === activeLayerId ? { background: theme.toolbar.activeBg } : undefined}>
                     <button type="button" className="min-w-0 flex-1 rounded-md px-1.5 py-1 text-left" title="双击重命名" onDoubleClick={() => setEditing({ id: layer.id, name: layer.name })}>
                         {isEditing ? <input autoFocus value={editing.name} onChange={(event) => setEditing({ id: layer.id, name: event.target.value })} onBlur={() => rename(layer)} onKeyDown={(event) => {
-                            if (event.key === "Enter") { event.preventDefault(); rename(layer); }
-                            else if (event.key === "Escape") { event.preventDefault(); setEditing(null); }
+                            if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
+                            else if (event.key === "Escape") { event.preventDefault(); skipRenameRef.current = true; setEditing(null); }
                         }} onClick={(event) => event.stopPropagation()} className="w-full rounded-md border-0 bg-transparent px-1 py-0.5 text-sm outline-none" style={{ color: theme.node.text }} /> : <span className="block truncate text-sm font-medium leading-snug">{layer.name}</span>}
                         <span className={cn("mt-0.5 block truncate text-xs leading-snug", layer.visible ? "opacity-45" : "opacity-30")}>{count ? `${count} 个元素` : "空白"}{layer.locked ? " · 已锁定" : ""}</span>
                     </button>
