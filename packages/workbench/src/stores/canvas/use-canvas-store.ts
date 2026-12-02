@@ -381,7 +381,7 @@ export function createCanvasStore(projects: StorageAdapter["projects"], preferen
         createProject(title = "未命名画布") { return get().importProject({ title }); },
         importProject(source) {
             const now = new Date().toISOString();
-            const project: CanvasProject = { ...initialPreferences, connections: [], title: "导入画布", createdAt: now, ...source, nodes: (source.nodes ?? []).map(cloneNodeForCopy), schemaVersion: 1, id: nanoid(), updatedAt: now };
+            const project: CanvasProject = { ...initialPreferences, connections: [], title: "导入画布", createdAt: now, ...source, nodes: (source.nodes ?? []).map(cloneNodeForCopy), layers: source.layers ?? [{ id: nanoid(), name: "图层 1", visible: true, locked: false }], schemaVersion: 1, id: nanoid(), updatedAt: now };
             set((state) => ({ projects: [project, ...state.projects] }));
             schedule(project.id, project);
             void savePreferences(project.id, { viewport: project.viewport, backgroundMode: project.backgroundMode, showImageInfo: project.showImageInfo }).catch(() => undefined);
@@ -500,7 +500,7 @@ export function createCanvasStore(projects: StorageAdapter["projects"], preferen
             const changed = Object.entries(patch).some(([key, value]) => !["viewport", "backgroundMode", "showImageInfo"].includes(key) && current[key] !== value);
             if (changed) project.updatedAt = new Date().toISOString();
             // 先接收本次写入，再发布给同步订阅者；其重入的修改应排在本次之后。
-            if (changed) schedule(id, project, patch.nodes !== undefined || patch.connections !== undefined ? commit : commits.get(id), undefined, false);
+            if (changed) schedule(id, project, patch.nodes !== undefined || patch.connections !== undefined || patch.layers !== undefined ? commit : commits.get(id), undefined, false);
             const status = changed && saveStatus(id);
             try {
                 set((state) => ({

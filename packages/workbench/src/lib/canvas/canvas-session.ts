@@ -3,16 +3,16 @@ import { ModelExecutionError } from "@infinite-canvas/shared/model-http";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { applyOps, canvasDocumentOpSchema, type CanvasDocumentOp } from "@infinite-canvas/shared/canvas/ops/apply";
-import type { CanvasGraph } from "@infinite-canvas/shared/canvas/schema/canvas";
+import type { CanvasGraph, CanvasLayer } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { PluginError } from "@infinite-canvas/shared/plugins";
 import { readonlySnapshot } from "@infinite-canvas/plugin-sdk/readonly-snapshot";
 import type { CanvasChangeSource, CanvasSelection, CanvasSnapshot, CanvasViewport, CanvasSessionEvents, CanvasTransactionOptions, CanvasSession as PublicCanvasSession } from "@infinite-canvas/plugin-sdk";
 import type { CanvasProject, CanvasSaveReceipt, CanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 
-export type CanvasSessionSnapshot = CanvasGraph & { projectId: string; revision: number; selection: { nodeIds: string[]; connectionId: string | null }; viewport: CanvasViewport; canUndo: boolean; canRedo: boolean };
+export type CanvasSessionSnapshot = CanvasGraph & { layers: CanvasLayer[]; projectId: string; revision: number; selection: { nodeIds: string[]; connectionId: string | null }; viewport: CanvasViewport; canUndo: boolean; canRedo: boolean };
 type History = { past: CanvasGraph[]; future: CanvasGraph[] };
 type TransactionOptions = CanvasTransactionOptions & { source: CanvasChangeSource };
-type SessionOptions = { project: Pick<CanvasProject, "id" | "nodes" | "connections" | "viewport">; store: Pick<CanvasStore, "openProject" | "updateProject" | "flush" | "subscribeSaves">; signal?: AbortSignal };
+type SessionOptions = { project: Pick<CanvasProject, "id" | "nodes" | "connections" | "layers" | "viewport">; store: Pick<CanvasStore, "openProject" | "updateProject" | "flush" | "subscribeSaves">; signal?: AbortSignal };
 const selectionSchema = z.object({ nodeIds: z.array(z.string()), connectionId: z.string().nullable() }).strict();
 const viewportSchema = z.object({ x: z.number().finite(), y: z.number().finite(), k: z.number().finite().positive() }).strict();
 
@@ -39,7 +39,7 @@ export class CanvasSession implements PublicCanvasSession {
     constructor(private options: SessionOptions) {
         this.projectId = options.project.id;
         this.signal = this.controller.signal;
-        this.document = readonlySnapshot(applyOps({ nodes: [], connections: [] }, [{ type: "replace_graph", graph: { nodes: options.project.nodes, connections: options.project.connections } }])) as CanvasGraph;
+        this.document = readonlySnapshot(applyOps({ nodes: [], connections: [] }, [{ type: "replace_graph", graph: { nodes: options.project.nodes, connections: options.project.connections, layers: options.project.layers?.length ? options.project.layers : [{ id: nanoid(), name: "图层 1", visible: true, locked: false }] } }])) as CanvasGraph;
         this.snapshot = readonlySnapshot({ ...this.document, projectId: this.projectId, revision: 0, selection: { nodeIds: [], connectionId: null }, viewport: viewportSchema.parse(options.project.viewport), canUndo: false, canRedo: false }) as CanvasSessionSnapshot;
         this.unsubscribeSaves = options.store.subscribeSaves((receipt) => this.saved(receipt));
         if (options.signal) {
@@ -117,7 +117,7 @@ export class CanvasSession implements PublicCanvasSession {
     private commit(graph: CanvasGraph, options: TransactionOptions, history = true, removedNodeIds?: readonly string[]) {
         this.assertActive();
         const before = this.snapshot;
-        const changed = graph.nodes !== this.document.nodes || graph.connections !== this.document.connections;
+        const changed = graph.nodes !== this.document.nodes || graph.connections !== this.document.connections || graph.layers !== this.document.layers;
         const visualGraph = !changed && this.preview ? this.preview.graph : graph;
         const selection = this.selected(visualGraph, options.selection);
         const candidateViewport = options.viewport ? viewportSchema.parse(options.viewport) : before.viewport;

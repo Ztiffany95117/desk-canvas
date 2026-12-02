@@ -2,6 +2,7 @@ import { Eraser } from "lucide-react";
 import type { CanvasSnapshot, PluginCommand } from "@infinite-canvas/plugin-sdk";
 import { canvasClear, commands, menus } from "@infinite-canvas/plugin-sdk/builtin";
 import { PluginError } from "@infinite-canvas/shared/plugins";
+import { isNodeLocked } from "@infinite-canvas/shared/canvas/ops/layers";
 import { builtinPlugin } from "@workbench/lib/plugins/registry";
 import { hostActions } from "./host-actions";
 import type { CanvasSession } from "./canvas-session";
@@ -14,7 +15,8 @@ export function registerCanvasClear(session: CanvasSession, onCleared: () => voi
             context.signal.throwIfAborted();
             if (session.signal.aborted || context.canvas?.projectId !== session.projectId) throw new PluginError("PLUGIN_PROJECT_CHANGED");
             const canvas = context.canvas;
-            const result = await canvas.transact([{ type: "delete_node", ids: canvas.getSnapshot().nodes.map((node) => node.id) }], { selection: { nodeIds: [], connectionId: null } });
+            const snapshot = canvas.getSnapshot();
+            const result = await canvas.transact([{ type: "delete_node", ids: snapshot.nodes.filter((node) => !isNodeLocked(node, snapshot.layers)).map((node) => node.id) }], { selection: { nodeIds: [], connectionId: null } });
             await canvas.flush();
             context.signal.throwIfAborted();
             if (session.signal.aborted) throw new PluginError("PLUGIN_PROJECT_CHANGED");

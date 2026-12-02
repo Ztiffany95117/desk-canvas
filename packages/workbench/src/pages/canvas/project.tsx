@@ -42,6 +42,7 @@ import { readImageBlob } from "@workbench/services/image-storage";
 import { readMediaBlob } from "@workbench/services/file-storage";
 import { readVideoPlayhead } from "@workbench/components/media-player";
 import type { CanvasDocumentOp } from "@infinite-canvas/shared/canvas/ops/apply";
+import { isNodeLocked, isNodeVisible, sortNodesByLayer } from "@infinite-canvas/shared/canvas/ops/layers";
 import { useAgentBridge } from "@workbench/pages/canvas/hooks/use-agent-bridge";
 import { createNodePanelSelection, usePluginHost, type OpenNodePanel } from "@workbench/pages/canvas/hooks/use-plugin-host";
 import { useNodeGeneration } from "@workbench/pages/canvas/hooks/use-node-generation";
@@ -167,10 +168,10 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const currentProject = useCanvasStore((state) => state.projects.find((project) => project.id === projectId));
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
-    const { nodes, connections, viewport } = snapshot;
+    const { nodes, connections, viewport, layers } = snapshot;
     const setNodes = useCallback((value: SetStateAction<CanvasNodeData[]>) => {
         const document = session.getSnapshot();
-        void commitCanvas([{ type: "replace_graph", graph: { nodes: typeof value === "function" ? value(document.nodes) : value, connections: document.connections } }]);
+        void commitCanvas([{ type: "replace_graph", graph: { nodes: typeof value === "function" ? value(document.nodes) : value, connections: document.connections, layers: document.layers } }]);
     }, [commitCanvas, session]);
     const setViewport = useCallback((value: SetStateAction<ViewportTransform>) => {
         void executeCommand(canvasViewport, typeof value === "function" ? value(session.getSnapshot().viewport) : value, commandOptions).catch((error) => { if (!session.signal.aborted) void toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error); });
@@ -241,6 +242,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     }), [session, setRunningNodeId]);
 
     const nodesRef = useMemo(() => ({ get current() { return session.getSnapshot().nodes; } }), [session]);
+    const layersRef = useMemo(() => ({ get current() { return session.getSnapshot().layers; } }), [session]);
 
     useLayoutEffect(() => {
         const reads = new Set<() => void>();
@@ -463,8 +465,19 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     }, [nodes, size.height, size.width, viewport.k, viewport.x, viewport.y]);
 
     const visibleNodes = useMemo(
-        () => nodes.filter((node) => node.position.x + node.width > viewBounds.left && node.position.x < viewBounds.right && node.position.y + node.height > viewBounds.top && node.position.y < viewBounds.bottom),
-        [nodes, viewBounds],
+        () =>
+            sortNodesByLayer(
+                nodes.filter(
+                    (node) =>
+                        isNodeVisible(node, layers) &&
+                        node.position.x + node.width > viewBounds.left &&
+                        node.position.x < viewBounds.right &&
+                        node.position.y + node.height > viewBounds.top &&
+                        node.position.y < viewBounds.bottom,
+                ),
+                layers,
+            ),
+        [layers, nodes, viewBounds],
     );
 
     const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
@@ -475,7 +488,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
             connections.flatMap((connection) => {
                 const from = nodeById.get(connection.fromNodeId);
                 const to = nodeById.get(connection.toNodeId);
-                if (!from || !to) return [];
+                if (!from || !to || !isNodeVisible(from, layers) || !isNodeVisible(to, layers)) return [];
                 const startX = from.position.x + from.width;
                 const startY = from.position.y + from.height / 2;
                 const endX = to.position.x;
@@ -485,7 +498,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                     Math.max(startX + curvature, endX) > viewBounds.left && Math.min(startX, endX - curvature) < viewBounds.right && Math.max(startY, endY) > viewBounds.top && Math.min(startY, endY) < viewBounds.bottom;
                 return inView ? [{ connection, from, to }] : [];
             }),
-        [connections, nodeById, viewBounds],
+        [connections, layers, nodeById, viewBounds],
     );
     // The toolbar follows a single selected node selected by click, creation, marquee, or keyboard.
     // It stays hidden for multi-selection and while isNodeDragging is true.
@@ -701,6 +714,8 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const handleNodeSelectCapture = useCallback(
         (event: ReactMouseEvent, nodeId: string) => {
             if (event.button !== 0) return;
+            const node = nodesRef.current.find((item) => item.id === nodeId);
+            if (!node || isNodeLocked(node, layersRef.current)) return;
             setContextMenu(null);
             setHoveredNodeId(null);
             setSelectedConnectionId(null);
@@ -712,6 +727,8 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
 
     const handleNodeMouseDown = useCallback((event: ReactMouseEvent, nodeId: string) => {
         event.stopPropagation();
+        const node = nodesRef.current.find((item) => item.id === nodeId);
+        if (!node || isNodeLocked(node, layersRef.current)) return;
         // Capture already selected the node; this only starts dragging, with a fallback selection if capture did not run.
         const currentNodes = nodesRef.current;
         const nextSelected = pendingSelectionRef.current ?? selectNodeByEvent(event, nodeId).nextSelected;
@@ -863,6 +880,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
 
             nodesRef.current
                 .forEach((node) => {
+                    if (!isNodeVisible(node, layersRef.current) || isNodeLocked(node, layersRef.current)) return;
                     const intersects = rectX < node.position.x + node.width && rectX + rectW > node.position.x && rectY < node.position.y + node.height && rectY + rectH > node.position.y;
 
                     if (intersects) nextSelected.add(node.id);
@@ -946,7 +964,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
 
             if (isModifierShortcut && !event.altKey && key === "a") {
                 event.preventDefault();
-                setSelectedNodeIds(new Set(nodesRef.current.map((node) => node.id)));
+                setSelectedNodeIds(new Set(nodesRef.current.filter((node) => isNodeVisible(node, layersRef.current) && !isNodeLocked(node, layersRef.current)).map((node) => node.id)));
                 setSelectedConnectionId(null);
                 setContextMenu(null);
                 setSelectionBox(null);
@@ -981,8 +999,12 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
             }
 
             if (event.key === "Delete" || event.key === "Backspace") {
-                if (selectedNodeIdsRef.current.size) {
-                    void executeCommand(canvasDeleteNodes, { nodeIds: [...selectedNodeIdsRef.current] }, commandOptions).catch((error) => { if (!session.signal.aborted) void toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error); });
+                const deletable = [...selectedNodeIdsRef.current].filter((id) => {
+                    const node = nodesRef.current.find((item) => item.id === id);
+                    return node && isNodeVisible(node, layersRef.current) && !isNodeLocked(node, layersRef.current);
+                });
+                if (deletable.length) {
+                    void executeCommand(canvasDeleteNodes, { nodeIds: deletable }, commandOptions).catch((error) => { if (!session.signal.aborted) void toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error); });
                 } else if (selectedConnectionId) {
                     void executeCommand(canvasApply, { ops: [{ type: "delete_connections", ids: [selectedConnectionId] }] }, commandOptions).catch((error) => { if (!session.signal.aborted) void toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error); });
                 }
@@ -1006,6 +1028,15 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
     }, [commandOptions, copySelectedNodes, nodeInfo, pasteClipboard, redoCanvas, selectedConnectionId, session, setConnecting, undoCanvas]);
+
+    // A node that moved to a hidden or locked layer drops out of the selection so stale highlights and toolbars cannot target it.
+    useEffect(() => {
+        const unavailable = new Set(nodes.filter((node) => !isNodeVisible(node, layers) || isNodeLocked(node, layers)).map((node) => node.id));
+        const stale = [...selectedNodeIds].filter((id) => unavailable.has(id));
+        if (!stale.length) return;
+        setSelectedNodeIds(new Set([...selectedNodeIds].filter((id) => !unavailable.has(id))));
+        if (toolbarNodeId && unavailable.has(toolbarNodeId)) setToolbarNodeId(null);
+    }, [layers, nodes, selectedNodeIds, setSelectedNodeIds, toolbarNodeId]);
 
     const handleConnectStart = useCallback(
         (event: ReactMouseEvent, nodeId: string, handleType: "source" | "target") => {
@@ -1224,7 +1255,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                 <PluginPanels />
                 {view ? <CanvasToolbar session={session} view={view} /> : null}
 
-                {isMiniMapOpen ? <Minimap nodes={nodes} viewport={viewport} viewportSize={size} onViewportChange={setViewport} /> : null}
+                {isMiniMapOpen ? <Minimap nodes={nodes.filter((node) => isNodeVisible(node, layers))} viewport={viewport} viewportSize={size} onViewportChange={setViewport} /> : null}
 
                 {contextMenu ? (
                     <CanvasNodeContextMenu

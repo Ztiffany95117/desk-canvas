@@ -2,6 +2,7 @@ import { commitHostTransaction } from "@workbench/lib/canvas/host-transaction";
 import type { CanvasSnapshot, CommandContext, PluginCommand } from "@infinite-canvas/plugin-sdk";
 import { canvasDeleteNodes, canvasGroupNodes, canvasUngroupNodes, commands, nodeDuplicate, nodeOpenPanel } from "@infinite-canvas/plugin-sdk/builtin";
 import { canGroupSelectedNodes } from "@infinite-canvas/shared/canvas/ops/groups";
+import { isNodeLocked } from "@infinite-canvas/shared/canvas/ops/layers";
 import { canvasNodeMedia } from "@infinite-canvas/shared/canvas/ops/archive-resources";
 import { CanvasNodeType } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { PluginError } from "@infinite-canvas/shared/plugins";
@@ -15,9 +16,9 @@ export function registerCanvasNodeActions(session: CanvasSession, onGroupedSelec
     const getTargets = (nodeIds: string[], context: CommandContext) => {
         context.signal.throwIfAborted();
         if (session.signal.aborted || context.canvas?.projectId !== session.projectId) throw new PluginError("PLUGIN_PROJECT_CHANGED");
-        const { nodes } = context.canvas.getSnapshot();
+        const { nodes } = context.canvas!.getSnapshot();
         const selected = new Set(nodeIds);
-        if (!selected.size || nodeIds.some((id) => !nodes.some((node) => node.id === id))) throw new PluginError("PLUGIN_NOT_FOUND");
+        if (!selected.size || nodeIds.some((id) => !nodes.some((node) => node.id === id && !isNodeLocked(node, context.canvas!.getSnapshot().layers)))) throw new PluginError("PLUGIN_NOT_FOUND");
         return { nodes, selected };
     };
     const contributions: PluginCommand<{ nodeIds: string[] }, CanvasSnapshot>[] = [

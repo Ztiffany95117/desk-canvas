@@ -1,6 +1,7 @@
 import type { PluginWorkInfo } from "@infinite-canvas/plugin-sdk";
 import type { ReadonlySnapshot } from "@infinite-canvas/plugin-sdk/readonly-snapshot";
 import { mapCanvasResources, mapWorkResources } from "@infinite-canvas/shared/canvas/ops/archive-resources";
+import { visibleCanvasContent } from "@infinite-canvas/shared/canvas/ops/layers";
 import type { CanvasDocument, PluginStandaloneWork } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { PluginError } from "@infinite-canvas/shared/plugins";
 import { StorageError } from "@infinite-canvas/shared/storage-data";
@@ -20,8 +21,9 @@ export class ArchivePublishError extends Error {
 }
 
 function canvasSnapshot(project: ReadonlySnapshot<CanvasProject>) {
-    const { schemaVersion, id, title, createdAt, updatedAt, nodes, connections, pluginDomains, viewport, backgroundMode, showImageInfo } = project as CanvasProject;
-    const document: CanvasDocument = { schemaVersion, id, title, createdAt, updatedAt, nodes: nodes.map(cloneNodeForCopy), connections, ...(pluginDomains && { pluginDomains }) };
+    const { schemaVersion, id, title, createdAt, updatedAt, nodes, connections, layers, pluginDomains, viewport, backgroundMode, showImageInfo } = project as CanvasProject;
+    const visible = visibleCanvasContent([...nodes], [...connections], layers ?? []);
+    const document: CanvasDocument = { schemaVersion, id, title, createdAt, updatedAt, nodes: visible.nodes.map(cloneNodeForCopy), connections: visible.connections, ...(layers && { layers: layers.map((layer) => ({ ...layer })) }), ...(pluginDomains && { pluginDomains }) };
     const snapshot = mapCanvasResources(document, (resource) => resource.key);
     const preferences = structuredClone({ viewport, backgroundMode, showImageInfo });
     return { kind: "canvas" as const, document: snapshot, preferences };

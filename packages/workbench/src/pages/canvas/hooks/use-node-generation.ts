@@ -106,7 +106,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
         if (!target) return false;
         const nodes = update(document.nodes);
         if (nodes.find((node) => node.id === nodeId) === target) return false;
-        session.updateDocument(() => ({ nodes, connections: document.connections }), { source: { kind: "system", id: "generation" }, history: false });
+        session.updateDocument(() => ({ nodes, connections: document.connections, layers: document.layers }), { source: { kind: "system", id: "generation" }, history: false });
         if (models.tasks && taskId) task.applied(taskId, signal);
         emitPluginEvent("result.applied", { projectId: session.projectId, kind, nodeIds: [nodeId], ...(taskId ? { taskId } : {}) });
         const applied = nodes.find((node) => node.id === nodeId);

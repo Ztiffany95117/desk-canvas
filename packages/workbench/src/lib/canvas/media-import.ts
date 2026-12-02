@@ -81,6 +81,7 @@ export function registerCanvasMediaImport(session: CanvasSession, requests: Map<
                             y: replaced.position.y + replaced.height / 2 - media.height / 2,
                         },
                         metadata: { ...media.metadata, ...(replaced.metadata?.groupId === undefined ? {} : { groupId: replaced.metadata.groupId }) },
+                        ...(replaced.layerId && { layerId: replaced.layerId }),
                     };
                     if (source) {
                         const output = { ...media, id: nanoid(), position: { x: source.position.x + source.width + 32, y: outputY! } };
@@ -93,10 +94,12 @@ export function registerCanvasMediaImport(session: CanvasSession, requests: Map<
                         position: { x: position!.x + index * 40 - media.width / 2, y: position!.y + index * 40 - media.height / 2 },
                     };
                 });
-                const added = replaced ? imported.slice(1) : imported;
+                const topLayer = current.layers?.length ? current.layers[current.layers.length - 1].id : undefined;
+                const added = (replaced ? imported.slice(1) : imported).map((node) => topLayer && !node.layerId ? { ...node, layerId: topLayer } : node);
                 const graph = {
                     nodes: [...current.nodes.map((node) => node.id === nodeId ? imported[0] : node), ...added],
                     connections: source ? [...current.connections, ...added.map(node => ({ id: nanoid(), fromNodeId: source.id, toNodeId: node.id }))] : current.connections,
+                    ...(current.layers && { layers: [...current.layers] }),
                 } as CanvasGraph;
                 unsubscribe?.();
                 commitHostTransaction(canvas, [{ type: "replace_graph", graph }], source ? undefined : { selection: { nodeIds: [imported[imported.length - 1].id], connectionId: null } });
