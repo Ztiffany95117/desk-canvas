@@ -74,6 +74,7 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
     };
 
     const startDraw = (event: React.PointerEvent<SVGSVGElement>) => {
+        if (event.button !== 0) return;
         if (state.tool === "select") { setAnnotationState({ selectedId: null }); return; }
         event.preventDefault();
         event.stopPropagation();
@@ -181,6 +182,7 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
     };
 
     const startMove = (event: React.PointerEvent<SVGElement>, item: Annotation) => {
+        if (event.button !== 0) return;
         if (annotationState().tool !== "select") return;
         event.stopPropagation();
         setAnnotationState({ selectedId: item.id });

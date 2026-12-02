@@ -34,7 +34,7 @@ async function sourcesOf(ctx: PluginContext, node: NodeLike): Promise<Source[]> 
     if (node.type === FILE_NODE) {
         const key = typeof metadata.storageKey === "string" ? metadata.storageKey : "";
         if (!key) return sources;
-        const blob = await ctx.files.read(key);
+        const blob = await ctx.files.read(key).catch(() => null);
         if (blob) sources.push({ name: safeName(typeof metadata.name === "string" ? metadata.name : title), blob });
         return sources;
     }
@@ -45,13 +45,16 @@ async function sourcesOf(ctx: PluginContext, node: NodeLike): Promise<Source[]> 
     for (const image of ordered) {
         if (!image.storageKey) continue;
         index += 1;
-        const blob = await ctx.media.read(image.storageKey, undefined, ctx.signal);
+        const blob = await ctx.media.read(image.storageKey, undefined, ctx.signal).catch(() => null);
+        if (!blob) continue;
         sources.push({ name: `${title}${index > 1 ? `-${index}` : ""}${extensionOf(image.mimeType, ".png")}`, blob });
     }
     if (sources.length === 0 && typeof metadata.storageKey === "string") {
-        const blob = await ctx.media.read(metadata.storageKey, undefined, ctx.signal);
-        const mimeType = typeof metadata.mimeType === "string" ? metadata.mimeType : undefined;
-        sources.push({ name: `${title}${extensionOf(mimeType, ".bin")}`, blob });
+        const blob = await ctx.media.read(metadata.storageKey, undefined, ctx.signal).catch(() => null);
+        if (blob) {
+            const mimeType = typeof metadata.mimeType === "string" ? metadata.mimeType : undefined;
+            sources.push({ name: `${title}${extensionOf(mimeType, ".bin")}`, blob });
+        }
     }
     if (sources.length === 0) {
         const texts = Array.isArray(metadata.texts) ? (metadata.texts as { content?: string }[]) : [];
@@ -77,7 +80,7 @@ export async function archiveTo(ctx: PluginContext, canvas: PluginCanvas, nodeId
         for (const source of sources) files.push(new File([source.blob], source.name, { type: source.blob.type || "application/octet-stream" }));
         archived.push(node.id);
     }
-    if (files.length === 0) return { written: 0, removed: 0, skipped, error: "选中的内容没有可归档的素材" };
+    if (files.length === 0) return { written: 0, removed: 0, skipped, error: "这些节点在本地已经没有素材了（可能被清理过），换一个节点试试" };
     const result = await writeFiles(handle, files);
     if (result.names.length > 0 && archived.length > 0) {
         await canvas.transact([{ type: "delete_node", ids: archived }]).catch(() => undefined);
