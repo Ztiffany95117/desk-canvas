@@ -1,26 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect } from "react";
 import { canvasWidgets } from "@infinite-canvas/plugin-sdk/builtin";
 import type { CanvasSession, CanvasWidgetRect } from "@infinite-canvas/plugin-sdk";
 import type { ScopeBinding } from "@infinite-canvas/plugin-sdk/runtime";
 import { PluginBoundary } from "@workbench/components/plugins/plugin-contributions";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
+import { setReplacedTabs, useWidgetStates, patchWidgetState } from "@workbench/lib/canvas/widget-state";
 import { canvasBinding, getPluginContributions } from "@workbench/lib/plugins/runtime";
 import { usePluginStore } from "@workbench/stores/use-plugin-store";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
-
-type WidgetState = { rect?: CanvasWidgetRect; hidden?: boolean };
-type StoredState = Record<string, WidgetState>;
-
-const keyOf = (projectId: string) => `canvas-widgets:${projectId}`;
-
-function readState(projectId: string): StoredState {
-    try {
-        const raw = localStorage.getItem(keyOf(projectId));
-        return raw ? JSON.parse(raw) as StoredState : {};
-    } catch {
-        return {};
-    }
-}
 
 /** 画布页浮动窗口：拖动标题栏移动、右下角缩放，位置与尺寸按项目记住。 */
 export function CanvasPluginWidgets({ session }: { session: CanvasSession }) {
@@ -28,21 +15,19 @@ export function CanvasPluginWidgets({ session }: { session: CanvasSession }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const binding: ScopeBinding = { ...canvasBinding(session), kind: "view", viewId: `canvas-widgets:${session.projectId}` };
     const items = getPluginContributions(canvasWidgets, binding);
-    const [stored, setStored] = useState<StoredState>(() => readState(session.projectId));
-    const layer = useRef<HTMLDivElement>(null);
+    const stored = useWidgetStates(session.projectId);
 
-    useEffect(() => setStored(readState(session.projectId)), [session.projectId]);
+    // 浮窗可见时，把它声明替换的侧栏标签藏起来；收起后标签自动回来。
     useEffect(() => {
-        try {
-            localStorage.setItem(keyOf(session.projectId), JSON.stringify(stored));
-        } catch {
-            // 存不下就只用当前会话内的状态，不影响使用。
-        }
-    }, [session.projectId, stored]);
+        const ids = items
+            .filter(({ item, entry }) => item.replacesTab && !stored[entry.id]?.hidden)
+            .map(({ item }) => item.replacesTab as string);
+        setReplacedTabs(session.projectId, ids);
+    }, [items, session.projectId, stored]);
 
-    const patch = useCallback((id: string, next: WidgetState) => {
-        setStored((current) => ({ ...current, [id]: { ...current[id], ...next } }));
-    }, []);
+    const patch = useCallback((id: string, next: { rect?: CanvasWidgetRect; hidden?: boolean }) => {
+        patchWidgetState(session.projectId, id, next);
+    }, [session.projectId]);
 
     const drag = useCallback((event: React.PointerEvent, id: string, rect: CanvasWidgetRect, mode: "move" | "resize") => {
         event.preventDefault();
@@ -69,7 +54,7 @@ export function CanvasPluginWidgets({ session }: { session: CanvasSession }) {
     if (items.length === 0) return null;
     const hidden = items.filter(({ entry }) => stored[entry.id]?.hidden);
 
-    return <div ref={layer} className="pointer-events-none absolute inset-0 z-[60]">
+    return <div className="pointer-events-none absolute inset-0 z-[60]">
         {items.map(({ ctx, item, entry }) => {
             const state = stored[entry.id];
             if (state?.hidden) return null;

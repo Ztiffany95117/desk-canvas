@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import { Puzzle } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@infinite-canvas/plugin-sdk/ui/tooltip";
 import type { PluginMenuItem } from "@infinite-canvas/plugin-sdk";
@@ -9,8 +10,19 @@ import type { ViewportTransform } from "@workbench/types/canvas";
 
 const SELECTION_PAD = 14;
 
-export function CanvasSelectionToolbar({ nodes, viewport, showToolbar }: { nodes: CanvasNodeData[]; viewport: ViewportTransform; showToolbar: boolean }) {
+export function CanvasSelectionToolbar({ nodes, viewport, size, showToolbar }: { nodes: CanvasNodeData[]; viewport: ViewportTransform; size: { width: number; height: number }; showToolbar: boolean }) {
     const { items, theme, execute, renderItemContent } = usePluginMenu({ location: "canvas.selectionToolbar", nodeIds: nodes.map((node) => node.id) }, []);
+    const toolbar = useRef<HTMLDivElement>(null);
+    const [toolbarWidth, setToolbarWidth] = useState(0);
+    const showActions = showToolbar && (items.length > 0);
+
+    // 量出工具条真实宽度：它随插件菜单项数量变化，硬编码会导致贴边时被裁掉。
+    useLayoutEffect(() => {
+        if (!showActions) return;
+        const width = toolbar.current?.offsetWidth ?? 0;
+        setToolbarWidth((current) => current === width ? current : width);
+    }, [items, showActions]);
+
     if (nodes.length < 2) return null;
 
     const bounds = nodeBounds(nodes);
@@ -18,12 +30,10 @@ export function CanvasSelectionToolbar({ nodes, viewport, showToolbar }: { nodes
     const top = viewport.y + bounds.top * viewport.k - SELECTION_PAD;
     const width = (bounds.right - bounds.left) * viewport.k + SELECTION_PAD * 2;
     const height = (bounds.bottom - bounds.top) * viewport.k + SELECTION_PAD * 2;
-    const showActions = showToolbar && (items.length > 0);
-    // 选区贴顶时工具条改放下方并夹在视口内，避免盖住被选中的内容。
+    // 选区贴顶时工具条改放下方，并夹在画布可视区域内，避免盖住被选中的内容或被裁掉。
+    const half = Math.max(toolbarWidth, 120) / 2 + 12;
     const center = left + width / 2;
-    const half = 190;
-    const viewportWidth = typeof window === "undefined" ? center : window.innerWidth;
-    const toolbarLeft = Math.min(Math.max(center, half), Math.max(viewportWidth - half, half));
+    const toolbarLeft = Math.min(Math.max(center, half), Math.max(size.width - half, half));
     const placeAbove = top > 96;
     const toolbarTop = placeAbove ? top - 10 : top + height + 10;
 
@@ -47,6 +57,7 @@ export function CanvasSelectionToolbar({ nodes, viewport, showToolbar }: { nodes
             </svg>
             {showActions ? (
                 <div
+                    ref={toolbar}
                     className="absolute z-[70] flex h-12 items-center overflow-visible rounded-[18px] border text-[15px] shadow-[0_8px_28px_rgba(15,23,42,.12)]"
                     style={{ left: toolbarLeft, top: toolbarTop, transform: placeAbove ? "translate(-50%, -100%)" : "translate(-50%, 0)", background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.item }}
                     onMouseDown={(event) => event.stopPropagation()}

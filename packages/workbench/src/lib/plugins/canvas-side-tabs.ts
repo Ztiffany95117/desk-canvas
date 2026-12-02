@@ -3,8 +3,8 @@ import { PluginScope } from "@infinite-canvas/plugin-sdk/scope";
 import { useCanvasSidePanelStore } from "@workbench/stores/use-canvas-side-panel-store";
 import { getPluginContributions } from "./runtime";
 
-export function resolveCanvasSideTabs(selectedId: string) {
-    const tabs = getPluginContributions(canvasSideTabs).filter(({ item }) => !item.hidden);
+export function resolveCanvasSideTabs(selectedId: string, hiddenIds: readonly string[] = []) {
+    const tabs = getPluginContributions(canvasSideTabs).filter(({ item, entry }) => !item.hidden && !hiddenIds.includes(entry.id));
     const activeId = tabs.find(({ entry }) => entry.id === selectedId)?.entry.id ?? tabs.find(({ ctx }) => ctx.id === "builtin")?.entry.id;
     return { tabs, activeId };
 }

@@ -715,6 +715,8 @@ export type CanvasWidgetRect = { x: number; y: number; width: number; height: nu
 
 /** 画布页浮动窗口：可拖动、可缩放、可关闭，位置与尺寸由宿主按项目记住。 */
 export type PluginCanvasWidget = {
+    /** 浮窗可见时隐藏哪个侧栏标签（贡献 id）；收起浮窗后标签自动回来。 */
+    readonly replacesTab?: string;
     title: string;
     icon?: ReactNode;
     defaultRect: CanvasWidgetRect;

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
 import { canvasImportMedia } from "@infinite-canvas/plugin-sdk/builtin";
 import type { CanvasOverlayView, PluginContext } from "@infinite-canvas/plugin-sdk";
-import { FILE_NODE, resolveHandle, writeFiles } from "../folder/model";
+import { FILE_NODE, FOLDER_NODE, FOLDER_SIZE, registerFolder, rememberFolder, resolveHandle, writeFiles } from "../folder/model";
+import { FOLDER_DROP_EVENT } from "../shelf/drag";
 import { isMediaFile, storeIncomingFile } from "./model";
 
 type AddNodeOp = { type: "add_node"; node: { id: string; type: string; title: string; position: { x: number; y: number }; width: number; height: number; metadata: Record<string, unknown> } };
@@ -114,11 +115,37 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
             });
         };
 
+        // 置物架里拖出的文件夹：句柄进不了 DataTransfer，改用自定义事件。
+        const onFolderDrop = (event: Event) => {
+            const detail = (event as CustomEvent<{ handle: FileSystemDirectoryHandle; name: string; clientX: number; clientY: number }>).detail;
+            if (!detail?.handle) return;
+            void (async () => {
+                const origin = worldOf(detail.clientX, detail.clientY);
+                const folderId = await registerFolder(detail.handle);
+                if (!folderId) return;
+                await rememberFolder(ctx.storage, detail.handle, folderId);
+                await canvas.transact([{
+                    type: "add_node",
+                    node: {
+                        id: crypto.randomUUID(),
+                        type: FOLDER_NODE,
+                        title: detail.name,
+                        position: origin,
+                        width: FOLDER_SIZE.width,
+                        height: FOLDER_SIZE.height,
+                        metadata: { folderId, name: detail.name, mode: "readwrite" },
+                    },
+                }]);
+            })().catch((error) => console.error("[workdesk] 文件夹拖入失败", error));
+        };
+
         window.addEventListener("dragover", onDragOver, true);
         window.addEventListener("drop", onDrop, true);
+        window.addEventListener(FOLDER_DROP_EVENT, onFolderDrop as EventListener);
         return () => {
             window.removeEventListener("dragover", onDragOver, true);
             window.removeEventListener("drop", onDrop, true);
+            window.removeEventListener(FOLDER_DROP_EVENT, onFolderDrop as EventListener);
         };
     }, [canvas, ctx, view]);
 

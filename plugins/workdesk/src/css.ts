@@ -88,7 +88,7 @@ export const workdeskCss = `
 .wd-folder-panel-head { display: flex; flex-direction: column; gap: 6px; }
 .wd-file-card { display: flex; flex-direction: column; gap: 6px; height: 100%; padding: 12px; box-sizing: border-box; justify-content: center; }
 .wd-file-icon { color: var(--muted-foreground); display: flex; }
-.wd-file-name { font-size: 13px; font-weight: 600; color: var(--foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wd-file-name { font-size: 13px; font-weight: 600; color: var(--foreground); white-space: normal; overflow-wrap: anywhere; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; }
 .wd-file-meta { font-size: 11px; color: var(--muted-foreground); }
 .wd-archive { display: flex; flex-direction: column; gap: 8px; padding: 6px 8px 8px; min-width: 220px; }
 .wd-archive-hint { margin: 0; font-size: 11px; color: var(--muted-foreground); }

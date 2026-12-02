@@ -2,11 +2,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ShelfEntry } from "./model";
 
 type Ghost = { name: string; x: number; y: number };
-type Pending = { entry: ShelfEntry; x: number; y: number; moved: boolean };
+type Payload =
+    | { kind: "file"; entry: ShelfEntry }
+    | { kind: "folder"; name: string; resolve: () => Promise<FileSystemDirectoryHandle | null> };
+type Pending = { payload: Payload; x: number; y: number; moved: boolean };
+
+/** 文件夹拖到画布时用 CustomEvent 传递句柄：DataTransfer 塞不进 FileSystemHandle。 */
+export const FOLDER_DROP_EVENT = "workdesk:folder-drop";
 
 /**
  * 指针拖拽：置物架条目按住拖动，松手时在落点补一个 drop 事件。
- * 统一交给 file/intake 的窗口级 drop 处理器分流（画布 / 文件夹卡片 / 置物架），
+ * 文件交给 file/intake 的窗口级 drop 处理器分流（画布 / 文件夹卡片 / 置物架），
+ * 文件夹则派发 workdesk:folder-drop，由 intake 建文件夹卡片节点。
  * 不依赖 HTML5 draggable，避免原生拖拽在部分环境里拿不到文件。
  */
 export function useShelfDrag() {
@@ -18,19 +25,29 @@ export function useShelfDrag() {
         const move = (event: PointerEvent) => {
             const current = pending.current;
             if (!current) return;
+            const name = current.payload.kind === "file" ? current.payload.entry.name : current.payload.name;
             if (!current.moved && Math.hypot(event.clientX - current.x, event.clientY - current.y) < 6) return;
             current.moved = true;
-            setGhost({ name: current.entry.name, x: event.clientX, y: event.clientY });
+            setGhost({ name, x: event.clientX, y: event.clientY });
         };
         const finish = (event: PointerEvent) => {
             const current = pending.current;
             pending.current = null;
             setGhost(null);
             if (!current || !current.moved) return;
+            const payload = current.payload;
+            if (payload.kind === "folder") {
+                const { clientX, clientY } = event;
+                void payload.resolve().then((handle) => {
+                    if (!handle) return;
+                    window.dispatchEvent(new CustomEvent(FOLDER_DROP_EVENT, { detail: { handle, name: payload.name, clientX, clientY } }));
+                });
+                return;
+            }
             const target = document.elementFromPoint(event.clientX, event.clientY);
             if (!target) return;
             const transfer = new DataTransfer();
-            transfer.items.add(current.entry.file);
+            transfer.items.add(payload.entry.file);
             target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, clientX: event.clientX, clientY: event.clientY, dataTransfer: transfer }));
         };
         window.addEventListener("pointermove", move, true);
@@ -63,10 +80,18 @@ export function useShelfDrag() {
 
     useEffect(() => () => { label.current?.remove(); label.current = null; }, []);
 
-    const start = useCallback((event: React.PointerEvent, entry: ShelfEntry) => {
+    const remember = useCallback((payload: Payload, event: React.PointerEvent) => {
         if (event.button !== 0) return;
-        pending.current = { entry, x: event.clientX, y: event.clientY, moved: false };
+        pending.current = { payload, x: event.clientX, y: event.clientY, moved: false };
     }, []);
 
-    return { start };
+    const start = useCallback((event: React.PointerEvent, entry: ShelfEntry) => {
+        remember({ kind: "file", entry }, event);
+    }, [remember]);
+
+    const startFolder = useCallback((event: React.PointerEvent, name: string, resolve: () => Promise<FileSystemDirectoryHandle | null>) => {
+        remember({ kind: "folder", name, resolve }, event);
+    }, [remember]);
+
+    return { start, startFolder };
 }

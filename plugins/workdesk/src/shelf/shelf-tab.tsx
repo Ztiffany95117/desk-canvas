@@ -61,6 +61,7 @@ function preview(entry: ShelfEntry) {
 }
 
 type StartDrag = (event: React.PointerEvent, entry: ShelfEntry) => void;
+type StartFolderDrag = (event: React.PointerEvent, name: string, resolve: () => Promise<FileSystemDirectoryHandle | null>) => void;
 
 // 非图片文件统一压成一行：图标 + 文件名 + 扩展名 + 大小，比大卡片省一半以上高度。
 function FileRows({ entries, onStart }: { entries: readonly ShelfEntry[]; onStart: StartDrag }) {
@@ -96,7 +97,7 @@ function shape(entries: readonly ShelfEntry[], keyword: string, filter: ShelfKin
 }
 
 // 子文件夹按需展开：点一下才读目录内容，避免一次递归扫全盘。
-function DirNode({ name, path, handle, depth, keyword, filter, sort, mode, onStart }: { name: string; path: string; handle: FileSystemDirectoryHandle; depth: number; keyword: string; filter: ShelfKind | "all"; sort: (typeof SORTS)[number]["value"]; mode: "grid" | "list"; onStart: StartDrag }) {
+function DirNode({ name, path, handle, depth, keyword, filter, sort, mode, onStart, onStartFolder }: { name: string; path: string; handle: FileSystemDirectoryHandle; depth: number; keyword: string; filter: ShelfKind | "all"; sort: (typeof SORTS)[number]["value"]; mode: "grid" | "list"; onStart: StartDrag; onStartFolder: StartFolderDrag }) {
     const [open, setOpen] = useState(false);
     const [kids, setKids] = useState<{ folders: ShelfSubfolder[]; files: ShelfEntry[] }>();
     const [busy, setBusy] = useState(false);
@@ -110,7 +111,7 @@ function DirNode({ name, path, handle, depth, keyword, filter, sort, mode, onSta
     }, [busy, handle, kids, open]);
     const files = kids ? shape(kids.files, keyword, filter, sort) : [];
     return <div className="wd-dir">
-        <button type="button" className="wd-dir-head" onClick={() => setOpen((value) => !value)}>
+        <button type="button" className="wd-dir-head" onClick={() => setOpen((value) => !value)} onPointerDown={(event) => onStartFolder(event, name, async () => handle)} title={`拖到画布生成文件夹卡片 · ${path}`}>
             {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
             <FolderIcon size={13} />
             <span className="wd-name" title={path}>{name}</span>
@@ -118,7 +119,7 @@ function DirNode({ name, path, handle, depth, keyword, filter, sort, mode, onSta
         </button>
         {open ? <div className="wd-dir-body">
             {!kids && busy ? <p className="wd-empty">正在读取…</p> : null}
-            {kids && depth < 3 ? kids.folders.map((folder) => <DirNode key={folder.path} name={folder.name} path={`${path}/${folder.name}`} handle={folder.handle} depth={depth + 1} keyword={keyword} filter={filter} sort={sort} mode={mode} onStart={onStart} />) : null}
+            {kids && depth < 3 ? kids.folders.map((folder) => <DirNode key={folder.path} name={folder.name} path={`${path}/${folder.name}`} handle={folder.handle} depth={depth + 1} keyword={keyword} filter={filter} sort={sort} mode={mode} onStart={onStart} onStartFolder={onStartFolder} />) : null}
             {kids && !files.length && !kids.folders.length ? <p className="wd-empty">空文件夹</p> : null}
             {!!files.length && <FileList entries={files} mode={mode} onStart={onStart} />}
         </div> : null}
@@ -134,7 +135,7 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
     const [loading, setLoading] = useState(true);
     const input = useRef<HTMLInputElement>(null);
     const slotsRef = useRef<Slot[]>([]);
-    const { start } = useShelfDrag();
+    const { start, startFolder } = useShelfDrag();
 
     useEffect(() => { slotsRef.current = slots; }, [slots]);
 
@@ -280,7 +281,7 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
         <div className="wd-scroll">
             {!slots.length && <p className="wd-empty">{loading ? "正在读取置物架…" : "还没有文件夹。添加后可以同时看到多个文件夹的内容，文件直接拖进画布。"}</p>}
             {visible.map((slot) => { const { folder, status, entries, folders, message, all } = slot; return <section className="wd-folder" key={folder.id} data-shelf-folder={folder.id}>
-                <div className="wd-folder-head">
+                <div className="wd-folder-head" onPointerDown={(event) => startFolder(event, folder.name, () => loadHandle(folder.id))}>
                     <Button size="icon-xs" variant="ghost" onClick={() => void collapse(folder.id)} title={folder.collapsed ? "展开" : "收起"}>{folder.collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</Button>
                     <span className="wd-name" title={folder.name}>{folder.name}</span>
                     <span className="wd-dim">{folder.engine === "session" ? "临时" : status === "ready" ? `${entries.length} 个` : ""}</span>
@@ -295,7 +296,7 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
                 {!folder.collapsed && status === "auth" && <div className="wd-notice"><span>浏览器需要你重新允许访问这个文件夹。</span><Button size="xs" variant="outline" onClick={() => void load(folder, true)}>允许访问</Button></div>}
                 {!folder.collapsed && status === "missing" && <div className="wd-notice"><span>这个文件夹的访问记录已丢失，请重新添加。</span><Button size="xs" variant="outline" onClick={() => void remove(folder.id)}>移除</Button></div>}
                 {!folder.collapsed && status === "error" && <div className="wd-notice"><span>读取失败：{message}</span><Button size="xs" variant="outline" onClick={() => void load(folder, true)}>重试</Button></div>}
-                {!folder.collapsed && status === "ready" && !all && folders.map((child) => <DirNode key={child.path} name={child.name} path={`${folder.name}/${child.name}`} handle={child.handle} depth={0} keyword={search.trim().toLowerCase()} filter={filter} sort={sort} mode={mode} onStart={start} />)}
+                {!folder.collapsed && status === "ready" && !all && folders.map((child) => <DirNode key={child.path} name={child.name} path={`${folder.name}/${child.name}`} handle={child.handle} depth={0} keyword={search.trim().toLowerCase()} filter={filter} sort={sort} mode={mode} onStart={start} onStartFolder={startFolder} />)}
                 {!folder.collapsed && status === "ready" && !entries.length && !all && !folders.length && <p className="wd-empty">这里没有文件，也没有子文件夹</p>}
                 {!folder.collapsed && status === "ready" && !!entries.length && <FileList entries={entries} mode={mode} onStart={start} />}
             </section>; })}

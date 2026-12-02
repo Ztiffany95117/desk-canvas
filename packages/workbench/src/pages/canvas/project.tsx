@@ -1215,6 +1215,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                     <CanvasSelectionToolbar
                         nodes={selectedNodes}
                         viewport={viewport}
+                        size={size}
                         showToolbar={!isNodeDragging && !isNodeResizing}
                     />
                 ) : null}

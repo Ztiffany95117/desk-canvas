@@ -43,6 +43,9 @@ export function CanvasNodeHoverToolbar({ node, viewport, onKeep, onLeave, extraT
     const top = viewport.y + node.position.y * viewport.k - 14;
     const isImage = node.type === CanvasNodeType.Image;
     const hasImage = isImage && readNodeResource(node, "render")?.kind === "image";
+    // 窄节点（文件夹卡片、文件节点）放不下带文字的工具条，改成纯图标并夹在节点宽度内。
+    const screenWidth = node.width * viewport.k;
+    const compact = screenWidth < 320;
 
     function openImageToolSettings() {
         onKeep(activeNode.id);
@@ -75,7 +78,7 @@ export function CanvasNodeHoverToolbar({ node, viewport, onKeep, onLeave, extraT
             <div
                 className="absolute z-[70] flex h-12 -translate-x-1/2 -translate-y-full items-center overflow-visible rounded-[18px] border text-[15px] shadow-lg"
                 data-node-toolbar={node.id}
-                style={{ left, top, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
+                style={{ left, top, maxWidth: Math.max(screenWidth, 180), background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
                 onMouseEnter={() => onKeep(node.id)}
                 onMouseLeave={() => {
                     if (!imageToolSettingsOpen) onLeave();
@@ -83,7 +86,7 @@ export function CanvasNodeHoverToolbar({ node, viewport, onKeep, onLeave, extraT
                 onMouseDown={(event) => event.stopPropagation()}
                 onPointerDown={(event) => event.stopPropagation()}
             >
-                <CanvasToolbarContent target={{ location: "canvas.nodeToolbar", nodeId: node.id }} items={toolbarTools} showLabels={!isImage || preferences.showLabels} />
+                <CanvasToolbarContent target={{ location: "canvas.nodeToolbar", nodeId: node.id }} items={toolbarTools} showLabels={!compact && (!isImage || preferences.showLabels)} />
             </div>
             {isImage ? (
                 <ImageToolSettingsModal
