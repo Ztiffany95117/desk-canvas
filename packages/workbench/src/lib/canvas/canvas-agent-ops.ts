@@ -1,6 +1,6 @@
 import { nanoid } from "nanoid";
 import { applyOps, type CanvasDocumentOp } from "@infinite-canvas/shared/canvas/ops/apply";
-import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "@infinite-canvas/shared/canvas/schema/canvas";
+import { CanvasNodeType, type CanvasConnection, type CanvasLayer, type CanvasNodeData } from "@infinite-canvas/shared/canvas/schema/canvas";
 import type { CanvasAgentOp } from "@infinite-canvas/shared/canvas/tools/types";
 import { getNodeDefinition } from "./node-registry";
 import { getNodeSpec } from "@workbench/constant/canvas";
@@ -16,6 +16,7 @@ export type CanvasAgentSnapshot = {
     title: string;
     nodes: CanvasNodeData[];
     connections: CanvasConnection[];
+    layers: CanvasLayer[];
     selectedNodeIds: string[];
     viewport: ViewportTransform;
 };
@@ -35,7 +36,7 @@ function avoidOverlap(node: CanvasNodeData, nodes: CanvasNodeData[]) {
  * 网页负责补齐操作数据和应用交互状态，文档变更统一交给 shared 的画布模块。
  */
 export function prepareCanvasAgentOps(snapshot: CanvasAgentSnapshot, ops: CanvasAgentOp[]) {
-    let graph = { nodes: snapshot.nodes, connections: snapshot.connections };
+    let graph = { nodes: snapshot.nodes, connections: snapshot.connections, layers: snapshot.layers };
     let selectedNodeIds = snapshot.selectedNodeIds;
     let viewport = snapshot.viewport;
     const documentOps: CanvasDocumentOp[] = [];
@@ -83,7 +84,7 @@ export function prepareCanvasAgentOps(snapshot: CanvasAgentSnapshot, ops: Canvas
 export async function executeCanvasAgentOps(session: CanvasSession, title: string, ops: CanvasAgentOp[]) {
     session.signal.throwIfAborted();
     const before = session.getSnapshot();
-    const prepared = prepareCanvasAgentOps({ projectId: session.projectId, title, nodes: before.nodes, connections: before.connections, selectedNodeIds: before.selection.nodeIds, viewport: before.viewport }, ops);
+    const prepared = prepareCanvasAgentOps({ projectId: session.projectId, title, nodes: before.nodes, connections: before.connections, layers: before.layers, selectedNodeIds: before.selection.nodeIds, viewport: before.viewport }, ops);
     const scope = Object.freeze({ ...workspaceBinding, kind: "project" as const, projectId: session.projectId, signal: session.signal });
     const controller = new AbortController();
     const signal = AbortSignal.any([session.signal, controller.signal]);
@@ -94,6 +95,6 @@ export async function executeCanvasAgentOps(session: CanvasSession, title: strin
         signal.throwIfAborted();
         for (const operation of prepared.generations) void executeCommand(nodeGenerate, operation, { scope, session, signal, source: { kind: "agent" } }).catch((error) => console.error("[canvas] generation command", error));
         const current = session.getSnapshot();
-        return { projectId: session.projectId, title, nodes: current.nodes, connections: current.connections, selectedNodeIds: current.selection.nodeIds, viewport: current.viewport };
+        return { projectId: session.projectId, title, nodes: current.nodes, connections: current.connections, layers: current.layers, selectedNodeIds: current.selection.nodeIds, viewport: current.viewport };
     } finally { unsubscribe(); }
 }
