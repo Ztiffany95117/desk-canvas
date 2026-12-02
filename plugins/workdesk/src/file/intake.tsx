@@ -10,6 +10,22 @@ type HandleItem = DataTransferItem & { getAsFileSystemHandle?: () => Promise<Fil
 
 /** 置物架拖入事件名：置物架自己监听，负责把文件/目录收进分区。 */
 export const SHELF_DROP_EVENT = "workdesk:shelf-drop";
+/** 文件夹内容变化：卡片据此刷新预览与列表。 */
+const FOLDER_CHANGED_EVENT = "workdesk:folder-changed";
+/** 宿主在节点拖放结束时派发，detail.files 由画布节点内容转换而来。 */
+const CANVAS_FILES_EVENT = "canvas:files-drop";
+
+async function writeIntoFolder(folderId: string, files: readonly File[]) {
+    try {
+        const resolved = await resolveHandle(folderId, "readwrite", true);
+        if (!resolved.ok) throw new Error("文件夹授权已失效，请重新授权");
+        if (files.length > 0) await writeFiles(resolved.handle, files);
+        window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId } }));
+    } catch (error) {
+        window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId, error: error instanceof Error ? error.message : String(error) } }));
+        throw error;
+    }
+}
 
 async function directoryOf(item: DataTransferItem): Promise<FileSystemDirectoryHandle | null> {
     const read = (item as HandleItem).getAsFileSystemHandle;
@@ -70,11 +86,7 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
                 }
                 if (folderElement) {
                     const folderId = folderElement.getAttribute("data-workdesk-folder");
-                    if (folderId) {
-                        const resolved = await resolveHandle(folderId, "readwrite", true);
-                        if (!resolved.ok) throw new Error("文件夹授权已失效，请重新授权");
-                        if (files.length > 0) await writeFiles(resolved.handle, files);
-                    }
+                    if (folderId) await writeIntoFolder(folderId, files);
                     return;
                 }
 
@@ -115,6 +127,16 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
             });
         };
 
+        // 画布里的节点拖到文件夹卡片上松手：宿主已把节点内容转成文件。
+        const onCanvasFiles = (event: Event) => {
+            const files = (event as CustomEvent<{ files?: File[] }>).detail?.files;
+            const target = event.target instanceof Element ? event.target : null;
+            const folderId = target?.closest("[data-workdesk-folder]")?.getAttribute("data-workdesk-folder");
+            if (!folderId || !files?.length) return;
+            event.preventDefault();
+            void writeIntoFolder(folderId, files).catch((error) => console.error("[workdesk] 画布文件写入失败", error));
+        };
+
         // 置物架里拖出的文件夹：句柄进不了 DataTransfer，改用自定义事件。
         const onFolderDrop = (event: Event) => {
             const detail = (event as CustomEvent<{ handle: FileSystemDirectoryHandle; name: string; clientX: number; clientY: number }>).detail;
@@ -142,10 +164,12 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
         window.addEventListener("dragover", onDragOver, true);
         window.addEventListener("drop", onDrop, true);
         window.addEventListener(FOLDER_DROP_EVENT, onFolderDrop as EventListener);
+        window.addEventListener(CANVAS_FILES_EVENT, onCanvasFiles);
         return () => {
             window.removeEventListener("dragover", onDragOver, true);
             window.removeEventListener("drop", onDrop, true);
             window.removeEventListener(FOLDER_DROP_EVENT, onFolderDrop as EventListener);
+            window.removeEventListener(CANVAS_FILES_EVENT, onCanvasFiles);
         };
     }, [canvas, ctx, view]);
 

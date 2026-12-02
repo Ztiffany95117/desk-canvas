@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AudioLines, ChevronRight, File as FileIcon, FileText, Folder as FolderIcon, FolderOpen, LayoutGrid, List, Maximize2, Minimize2, ShieldCheck, Upload, Video, X } from "lucide-react";
+import { AudioLines, ChevronRight, File as FileIcon, FileText, Folder as FolderIcon, FolderOpen, LayoutGrid, List, Maximize2, Minimize2, ShieldCheck, Upload, Video } from "lucide-react";
 import type { CanvasNodeContext, CanvasNodeDefinition } from "@infinite-canvas/plugin-sdk";
 import { formatSize, kindOf, listChildren, listFileHandles, type ShelfKind } from "../shelf/model";
 import { FOLDER_NODE, FOLDER_SIZE, folderMeta, resolveHandle, writeFiles, type FolderMeta } from "./model";
@@ -54,7 +54,7 @@ function useFolder(meta: FolderMeta) {
         return revoke;
     }, [load, revoke]);
 
-    return { state, refresh: () => void load(false), authorize: () => void load(true) };
+    return { state, refresh: useCallback(() => void load(false), [load]), authorize: useCallback(() => void load(true), [load]) };
 }
 
 async function saveIntoFolder(meta: FolderMeta, files: readonly File[]) {
@@ -85,10 +85,12 @@ function FolderStatus({ state, onAuthorize }: { state: FolderState; onAuthorize:
 function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     const meta = folderMeta(ctx.node.metadata);
     const { state, authorize, refresh } = useFolder(meta ?? { folderId: "", name: "", mode: "read" });
+    const input = useRef<HTMLInputElement>(null);
     const [dragging, setDragging] = useState(false);
     const [busy, setBusy] = useState(false);
     const [open, setOpen] = useState(false);
     const [view, setView] = useState<"grid" | "list">("grid");
+    const [revision, setRevision] = useState(0);
     const [stack, setStack] = useState<{ name: string; handle: FileSystemDirectoryHandle }[]>([]);
     const [kids, setKids] = useState<{ folders: { name: string; handle: FileSystemDirectoryHandle }[]; entries: Entry[]; urls: string[] } | null>(null);
 
@@ -124,9 +126,10 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
             }
         })();
         return () => { cancelled = true; };
-    }, [open, meta?.folderId, meta?.mode, current, stack.length, meta]);
+    }, [open, meta?.folderId, meta?.mode, meta?.name, current, stack.length, revision]);
 
-    const drop = async (files: File[]) => {
+    // 写盘入口：卡片上的图标选择文件、以及拖入（OS 文件或画布节点）都走这里。
+    const store = async (files: File[]) => {
         if (!meta || meta.mode !== "readwrite") {
             ctx.updateMetadata({ lastError: "这个文件夹是只读的，需要在置物架里以读写方式添加" });
             return;
@@ -135,15 +138,31 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         setBusy(true);
         try {
             const result = await saveIntoFolder(meta, files);
-            ctx.updateMetadata({ count: (ctx.node.metadata?.count as number ?? 0) + result.names.length, lastError: result.failed.length ? `有 ${result.failed.length} 个文件写入失败` : undefined });
+            ctx.updateMetadata({ lastError: result.failed.length ? `有 ${result.failed.length} 个文件写入失败` : undefined });
             refresh();
-            if (open) setKids(null);
+            setRevision((value) => value + 1);
         } catch (error) {
             ctx.updateMetadata({ lastError: error instanceof Error ? error.message : String(error) });
         } finally {
             setBusy(false);
         }
     };
+
+    // 统一拖入管线写完后广播，卡片据此刷新预览与列表。
+    useEffect(() => {
+        const folderId = meta?.folderId;
+        if (!folderId) return;
+        const onChanged = (event: Event) => {
+            const detail = (event as CustomEvent<{ folderId?: string; error?: string }>).detail;
+            if (detail?.folderId !== folderId) return;
+            if (detail.error) { ctx.updateMetadata({ lastError: detail.error }); return; }
+            ctx.updateMetadata({ lastError: undefined });
+            refresh();
+            setRevision((value) => value + 1);
+        };
+        window.addEventListener("workdesk:folder-changed", onChanged);
+        return () => window.removeEventListener("workdesk:folder-changed", onChanged);
+    }, [ctx, meta?.folderId, refresh]);
 
     const openFile = (name: string) => {
         const handle = current ?? stack[0]?.handle;
@@ -154,7 +173,6 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         }).catch(() => undefined);
     };
 
-    const count = state.entries.length;
     const error = typeof ctx.node.metadata?.lastError === "string" ? ctx.node.metadata.lastError : "";
     const folders = kids?.folders ?? [];
     const entries = kids?.entries ?? [];
@@ -163,17 +181,22 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     return <div
         className="wd-folder-card"
         data-workdesk-folder={meta?.folderId}
+        data-canvas-file-drop="true"
         data-dragging={dragging ? "true" : "false"}
         data-open={open ? "true" : "false"}
         onDoubleClick={(event) => { event.stopPropagation(); toggleOpen(); }}
         onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); setDragging(true); }}
         onDragLeave={() => setDragging(false)}
-        onDrop={(event) => { event.preventDefault(); event.stopPropagation(); setDragging(false); void drop(Array.from(event.dataTransfer.files)); }}
     >
         <div className="wd-folder-title">
             <FolderOpen size={14} />
             <span className="wd-folder-name">{meta?.name || "未绑定文件夹"}</span>
-            <span className="wd-folder-count">{state.status === "ready" ? `${count} 个文件` : ""}</span>
+            <input ref={input} type="file" multiple hidden onChange={(event) => {
+                const files = Array.from(event.target.files ?? []);
+                event.target.value = "";
+                void store(files);
+            }} />
+            <button type="button" className="wd-icon-btn" title="放入文件" aria-label="放入文件" disabled={busy || meta?.mode !== "readwrite"} onClick={(event) => { event.stopPropagation(); input.current?.click(); }}><Upload size={13} /></button>
             <button type="button" className="wd-icon-btn" title={open ? "收起文件夹" : "展开文件夹"} onClick={(event) => { event.stopPropagation(); toggleOpen(); }}>{open ? <Minimize2 size={13} /> : <Maximize2 size={13} />}</button>
             {open ? <button type="button" className="wd-icon-btn" title="切换网格/详情" onClick={(event) => { event.stopPropagation(); setView(view === "grid" ? "list" : "grid"); }}>{view === "grid" ? <List size={13} /> : <LayoutGrid size={13} />}</button> : null}
         </div>
@@ -209,115 +232,10 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                 </>}
             </div>
         </div>}
-        <div className="wd-folder-foot">
-            <span>{busy ? "正在写入…" : open ? "双击收起" : meta?.mode === "readwrite" ? "拖文件即可存入 · 点右上角展开" : "只读文件夹 · 点右上角展开"}</span>
+        {busy || error ? <div className="wd-folder-foot">
+            <span>{busy ? "正在写入…" : ""}</span>
             {error ? <span className="wd-folder-error">{error}</span> : null}
-        </div>
-    </div>;
-}
-
-function FolderPanel({ ctx, onClose }: { ctx: CanvasNodeContext; onClose: () => void }) {
-    const meta = folderMeta(ctx.node.metadata);
-    const { state, authorize, refresh } = useFolder(meta ?? { folderId: "", name: "", mode: "read" });
-    const input = useRef<HTMLInputElement>(null);
-    const [busy, setBusy] = useState(false);
-    const [stack, setStack] = useState<{ name: string; handle: FileSystemDirectoryHandle }[]>([]);
-    const [kids, setKids] = useState<{ folders: { name: string; handle: FileSystemDirectoryHandle }[]; entries: Entry[] } | null>(null);
-    const [urls, setUrls] = useState<string[]>([]);
-
-    const root = stack[0];
-    const current = stack.length ? stack[stack.length - 1] : undefined;
-
-    // 进入子文件夹后重新列出当前层；返回上一级时丢弃缓存。
-    useEffect(() => {
-        let cancelled = false;
-        const target = current?.handle;
-        if (!target) { setKids(null); return; }
-        void (async () => {
-            try {
-                const children = await listChildren(target, 300);
-                if (cancelled) return;
-                const next: Entry[] = [];
-                const previews: string[] = [];
-                for (const file of children.files) {
-                    next.push({ name: file.name, kind: file.kind, size: file.size });
-                    if (file.kind === "image" && previews.length < 24) previews.push(URL.createObjectURL(file.file));
-                }
-                setKids({ folders: children.folders.map((folder) => ({ name: folder.name, handle: folder.handle })), entries: next });
-                setUrls((old) => { for (const url of old) URL.revokeObjectURL(url); return previews; });
-            } catch {
-                if (!cancelled) setKids({ folders: [], entries: [] });
-            }
-        })();
-        return () => { cancelled = true; };
-    }, [current]);
-
-    const enter = (name: string, handle: FileSystemDirectoryHandle) => setStack((old) => old.length ? [...old, { name, handle }] : [{ name: meta?.name || "文件夹", handle }]);
-    const jump = (index: number) => setStack((old) => old.slice(0, index + 1));
-
-    const put = async (files: File[]) => {
-        if (!meta || !files.length) return;
-        setBusy(true);
-        try {
-            const result = await saveIntoFolder(meta, files);
-            const failed = result.failed.length ? `，${result.failed.length} 个失败` : "";
-            ctx.updateMetadata({ lastError: failed ? `写入 ${result.names.length} 个文件${failed}` : undefined });
-            refresh();
-        } catch (error) {
-            ctx.updateMetadata({ lastError: error instanceof Error ? error.message : String(error) });
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const openFile = (name: string) => {
-        const handle = current?.handle;
-        if (!handle) return;
-        void handle.getFileHandle(name).then(async (fileHandle) => {
-            const file = await fileHandle.getFile();
-            window.open(URL.createObjectURL(file), "_blank", "noopener");
-        }).catch(() => undefined);
-    };
-
-    const entries = kids?.entries ?? state.entries;
-    const folders = kids?.folders ?? [];
-    const empty = !entries.length && !folders.length;
-
-    return <div data-canvas-no-zoom className="wd-folder-panel">
-        <div className="wd-folder-panel-head">
-            <FolderOpen size={14} />
-            <span className="wd-folder-name">{meta?.name || "未绑定文件夹"}</span>
-            <span className="wd-folder-count">{state.status === "ready" ? `${state.entries.length} 个文件` : ""}</span>
-            <span className="wd-folder-panel-gap" />
-            <button type="button" className="wd-btn" disabled={busy || meta?.mode !== "readwrite"} onClick={() => input.current?.click()} title="把文件存入这个文件夹"><Upload size={13} /> 放入文件</button>
-            <button type="button" className="wd-icon-btn" title="关闭" onClick={onClose}><X size={13} /></button>
-        </div>
-        <input ref={input} type="file" multiple hidden onChange={(event) => {
-            const files = Array.from(event.target.files ?? []);
-            event.target.value = "";
-            void put(files);
-        }} />
-        {root ? <div className="wd-crumbs">
-            <button type="button" className="wd-crumb" onClick={() => jump(0)}>{meta?.name || "根目录"}</button>
-            {stack.slice(1).map((item, index) => <span key={`${item.name}-${index}`} className="wd-crumb-wrap">
-                <ChevronRight size={12} />
-                <button type="button" className="wd-crumb" onClick={() => jump(index + 1)}>{item.name}</button>
-            </span>)}
         </div> : null}
-        <div className="wd-scroll">
-            {state.status !== "ready" ? <FolderStatus state={state} onAuthorize={authorize} /> : empty ? <p className="wd-empty">空文件夹 · 点「放入文件」或把文件拖到卡片上</p> : <>
-                {!!folders.length && <div className="wd-dir-list">{folders.map((folder) => <button type="button" key={folder.name} className="wd-dir-row" onClick={() => enter(folder.name, folder.handle)} title="打开这个子文件夹">
-                    <FolderIcon size={15} />
-                    <span className="wd-row-name">{folder.name}</span>
-                    <ChevronRight size={13} />
-                </button>)}</div>}
-                {!!entries.length && <div className="wd-rows">{entries.map((entry, index) => <button type="button" key={`${entry.name}-${index}`} className="wd-row" onClick={() => openFile(entry.name)} title={entry.name}>
-                    {entry.kind === "image" && urls[index] ? <img src={urls[index]} alt="" className="wd-thumb" loading="lazy" /> : <KindIcon kind={entry.kind} />}
-                    <span className="wd-row-name">{entry.name}</span>
-                    <span className="wd-row-size">{formatSize(entry.size)}</span>
-                </button>)}</div>}
-            </>}
-        </div>
     </div>;
 }
 
@@ -329,8 +247,6 @@ export const folderNode: CanvasNodeDefinition = {
     defaultSize: FOLDER_SIZE,
     defaultMetadata: { folderId: "", name: "", mode: "read" },
     showInCreateMenu: false,
-    hidePanel: false,
+    hidePanel: true,
     Content: ({ ctx }) => <FolderContent ctx={ctx} />,
-    Panel: ({ ctx, onClose }) => <FolderPanel ctx={ctx} onClose={onClose} />,
-    onDoubleClick: (ctx) => { ctx.openPanel(); return true; },
 };

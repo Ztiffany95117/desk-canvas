@@ -74,19 +74,14 @@ export const workdeskCss = `
 .wd-folder-card { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; padding: 10px; box-sizing: border-box; }
 .wd-folder-card[data-dragging="true"] { outline: 2px dashed var(--primary); outline-offset: -6px; border-radius: 8px; }
 .wd-folder-body { display: flex; flex-direction: column; gap: 6px; flex: 1 1 auto; min-height: 0; }
-.wd-folder-card[data-open="true"] .wd-folder-foot span:first-child { opacity: .7; }
 .wd-folder-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .wd-folder-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; }
-.wd-folder-count { flex: 0 0 auto; color: var(--muted-foreground); font-size: 11px; }
 .wd-folder-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; flex: 1 1 auto; min-height: 0; align-content: start; }
 .wd-folder-thumb { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--muted); }
 .wd-folder-thumb-empty { border: 1px dashed var(--border); background: transparent; }
 .wd-folder-foot { display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: space-between; color: var(--muted-foreground); font-size: 11px; }
 .wd-folder-error { color: #ef4444; }
 .wd-folder-tip { display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; flex: 1 1 auto; padding: 10px; color: var(--muted-foreground); font-size: 12px; text-align: center; }
-.wd-folder-panel { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; font-size: 13px; color: var(--foreground); }
-.wd-folder-panel-head { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
-.wd-folder-panel-gap { flex: 1 1 auto; }
 .wd-file-card { display: flex; flex-direction: column; gap: 6px; height: 100%; padding: 12px; box-sizing: border-box; justify-content: center; }
 .wd-file-icon { color: var(--muted-foreground); display: flex; }
 .wd-file-name { font-size: 13px; font-weight: 600; color: var(--foreground); white-space: normal; overflow-wrap: anywhere; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; }
