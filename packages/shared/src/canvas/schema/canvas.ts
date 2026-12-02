@@ -92,14 +92,19 @@ export function isCanvasTaskBinding(projectId: string | undefined, node: { id: s
     return binding.projectId === projectId && binding.nodeId === node.id && (binding.slotId === undefined || !!node.metadata?.images?.some((item) => item.id === binding.slotId) || !!node.metadata?.texts?.some((item) => item.id === binding.slotId));
 }
 
+export const canvasLayerSchema = z.object({
+    id: z.string(), name: z.string(), visible: z.boolean(), locked: z.boolean(),
+});
+export type CanvasLayer = z.infer<typeof canvasLayerSchema>;
 export const canvasNodeSchema = z.object({
     id: z.string(), type: z.string(), title: z.string(), position: positionSchema,
     width: z.number().finite().positive(), height: z.number().finite().positive(), metadata: nodeMetadataSchema.optional(),
+    layerId: z.string().optional(),
 });
 export type CanvasNodeData = z.infer<typeof canvasNodeSchema>;
 export const connectionSchema = z.object({ id: z.string(), fromNodeId: z.string(), toNodeId: z.string() });
 export type CanvasConnection = z.infer<typeof connectionSchema>;
-export const canvasGraphSchema = z.object({ nodes: z.array(canvasNodeSchema), connections: z.array(connectionSchema) });
+export const canvasGraphSchema = z.object({ nodes: z.array(canvasNodeSchema), connections: z.array(connectionSchema), layers: z.array(canvasLayerSchema).optional() });
 export type CanvasGraph = z.infer<typeof canvasGraphSchema>;
 // 校验 JSON 形状，但保留插件的原始键，包括 JSON 中合法的 __proto__。
 export const pluginProjectValueSchema = z.custom<PluginJsonValue>((value) => pluginJsonSchema.safeParse(value).success);

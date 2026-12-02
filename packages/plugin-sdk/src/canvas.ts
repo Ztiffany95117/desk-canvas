@@ -1,4 +1,4 @@
-import type { CanvasConnection, CanvasNodeData } from "@infinite-canvas/shared/canvas/schema/canvas";
+import type { CanvasConnection, CanvasLayer, CanvasNodeData } from "@infinite-canvas/shared/canvas/schema/canvas";
 import type { CanvasDocumentOp } from "@infinite-canvas/shared/canvas/ops/apply";
 import type { StorageError } from "@infinite-canvas/shared/storage-data";
 import type { ReadonlySnapshot } from "./readonly-snapshot";
@@ -15,6 +15,7 @@ export type CanvasSnapshot = ReadonlySnapshot<{
     revision: number;
     nodes: CanvasNodeData[];
     connections: CanvasConnection[];
+    layers: CanvasLayer[];
     selection: CanvasSelection;
     viewport: CanvasViewport;
     canUndo: boolean;

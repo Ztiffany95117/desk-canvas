@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CanvasNodeType, canvasGraphSchema, canvasNodeSchema, connectionSchema, nodeMetadataSchema, type CanvasGraph, type CanvasNodeData, type CanvasNodeMetadata, type CanvasConnection } from "../schema/canvas.js";
+import { CanvasNodeType, canvasGraphSchema, canvasLayerSchema, canvasNodeSchema, connectionSchema, nodeMetadataSchema, type CanvasGraph, type CanvasLayer, type CanvasNodeData, type CanvasNodeMetadata, type CanvasConnection } from "../schema/canvas.js";
 import { applyGroupSelection, applyUngroupSelection, collectGroupMemberNodes, getGroupWrapRect, setGroupMembers } from "./groups.js";
 
 export type CanvasDocumentOp =
@@ -12,6 +12,11 @@ export type CanvasDocumentOp =
     | { type: "delete_node"; ids: string[] }
     | { type: "delete_connections"; ids: string[]; all?: boolean }
     | { type: "connect_nodes"; connection: CanvasConnection }
+    | { type: "add_layer"; layer: CanvasLayer; index?: number }
+    | { type: "update_layer"; id: string; patch: Partial<Pick<CanvasLayer, "name" | "visible" | "locked">> }
+    | { type: "delete_layer"; id: string }
+    | { type: "move_layer"; id: string; index: number }
+    | { type: "set_node_layer"; ids: string[]; layerId: string }
     | { type: "replace_graph"; graph: CanvasGraph };
 
 const nodePropertiesSchema = canvasNodeSchema.omit({ metadata: true });
@@ -27,6 +32,11 @@ export const canvasDocumentOpSchema: z.ZodType<CanvasDocumentOp> = z.discriminat
     z.object({ type: z.literal("delete_node"), ids: z.array(z.string()) }).strict(),
     z.object({ type: z.literal("delete_connections"), ids: z.array(z.string()), all: z.boolean().optional() }).strict(),
     z.object({ type: z.literal("connect_nodes"), connection: connectionSchema }).strict(),
+    z.object({ type: z.literal("add_layer"), layer: canvasLayerSchema, index: z.number().int().optional() }).strict(),
+    z.object({ type: z.literal("update_layer"), id: z.string(), patch: canvasLayerSchema.pick({ name: true, visible: true, locked: true }).partial() }).strict(),
+    z.object({ type: z.literal("delete_layer"), id: z.string() }).strict(),
+    z.object({ type: z.literal("move_layer"), id: z.string(), index: z.number().int() }).strict(),
+    z.object({ type: z.literal("set_node_layer"), ids: z.array(z.string()), layerId: z.string() }).strict(),
     z.object({ type: z.literal("replace_graph"), graph: canvasGraphSchema }).strict(),
 ]);
 
@@ -35,12 +45,14 @@ export const canvasDocumentOpSchema: z.ZodType<CanvasDocumentOp> = z.discriminat
  * 任意操作失败时输入文档保持原样，调用者不会取得部分结果。
  */
 export function applyOps<T extends CanvasGraph>(document: T, ops: CanvasDocumentOp[]): T {
-    let { nodes, connections } = document;
+    let { nodes, connections, layers } = document;
     for (const op of ops) {
         switch (op.type) {
             case "add_node": {
                 if (nodes.some((node) => node.id === op.node.id)) throw new Error("NODE_ID_EXISTS");
-                nodes = [...nodes, canvasNodeSchema.parse(structuredClone(op.node))];
+                const added = canvasNodeSchema.parse(structuredClone(op.node));
+                const topLayer = layers?.length ? layers[layers.length - 1] : undefined;
+                nodes = [...nodes, topLayer && !added.layerId ? { ...added, layerId: topLayer.id } : added];
                 break;
             }
             case "update_node": {
@@ -94,6 +106,42 @@ export function applyOps<T extends CanvasGraph>(document: T, ops: CanvasDocument
                 }
                 break;
             }
+            case "add_layer": {
+                if (layers?.some((layer) => layer.id === op.layer.id)) throw new Error("LAYER_ID_EXISTS");
+                if (layers?.some((layer) => layer.name === op.layer.name)) throw new Error("LAYER_NAME_EXISTS");
+                const index = Math.min(Math.max(op.index ?? layers?.length ?? 0, 0), layers?.length ?? 0);
+                layers = [...(layers ?? []).slice(0, index), canvasLayerSchema.parse(structuredClone(op.layer)), ...(layers ?? []).slice(index)];
+                break;
+            }
+            case "update_layer": {
+                if (!layers?.some((layer) => layer.id === op.id)) throw new Error("LAYER_NOT_FOUND");
+                if (op.patch.name !== undefined && layers.some((layer) => layer.id !== op.id && layer.name === op.patch.name)) throw new Error("LAYER_NAME_EXISTS");
+                layers = layers.map((layer) => layer.id === op.id ? canvasLayerSchema.parse({ ...layer, ...structuredClone(op.patch) }) : layer);
+                break;
+            }
+            case "delete_layer": {
+                if (!layers?.some((layer) => layer.id === op.id)) throw new Error("LAYER_NOT_FOUND");
+                if (layers.length <= 1) throw new Error("LAYER_REQUIRED");
+                const fallback = layers.find((layer) => layer.id !== op.id)!.id;
+                layers = layers.filter((layer) => layer.id !== op.id);
+                nodes = nodes.map((node) => node.layerId === op.id ? { ...node, layerId: fallback } : node);
+                break;
+            }
+            case "move_layer": {
+                if (!layers?.some((layer) => layer.id === op.id)) throw new Error("LAYER_NOT_FOUND");
+                const layer = layers.find((item) => item.id === op.id)!;
+                const rest = layers.filter((item) => item.id !== op.id);
+                const index = Math.min(Math.max(op.index, 0), rest.length);
+                layers = [...rest.slice(0, index), layer, ...rest.slice(index)];
+                break;
+            }
+            case "set_node_layer": {
+                if (!layers?.some((layer) => layer.id === op.layerId)) throw new Error("LAYER_NOT_FOUND");
+                if (op.ids.some((id) => !nodes.some((node) => node.id === id))) throw new Error("NODE_NOT_FOUND");
+                const ids = new Set(op.ids);
+                nodes = nodes.map((node) => ids.has(node.id) ? { ...node, layerId: op.layerId } : node);
+                break;
+            }
             case "replace_graph": {
                 const previousNodes = new Set(nodes);
                 const previousById = new Map(nodes.map((node) => [node.id, node]));
@@ -113,6 +161,11 @@ export function applyOps<T extends CanvasGraph>(document: T, ops: CanvasDocument
                     return parsed;
                 });
                 connections = op.graph.connections.map((edge) => previousConnections.has(edge) ? edge : connectionSchema.parse(structuredClone(edge)));
+                const nextLayers = op.graph.layers?.map((layer) => {
+                    const previous = layers?.find((item) => item.id === layer.id);
+                    return previous && previous.name === layer.name && previous.visible === layer.visible && previous.locked === layer.locked ? previous : canvasLayerSchema.parse(structuredClone(layer));
+                });
+                layers = nextLayers && document.layers && nextLayers.length === document.layers.length && nextLayers.every((layer, index) => layer === document.layers![index]) ? document.layers : nextLayers;
                 if (nodes.length === document.nodes.length && nodes.every((node, index) => node === document.nodes[index])) nodes = document.nodes;
                 if (connections.length === document.connections.length && connections.every((edge, index) => edge === document.connections[index])) connections = document.connections;
                 break;
@@ -121,7 +174,10 @@ export function applyOps<T extends CanvasGraph>(document: T, ops: CanvasDocument
     }
     const byId = new Map(nodes.map((node) => [node.id, node]));
     if (byId.size !== nodes.length) throw new Error("NODE_ID_EXISTS");
+    if (layers && new Set(layers.map((layer) => layer.id)).size !== layers.length) throw new Error("LAYER_ID_EXISTS");
+    const layerIds = new Set(layers?.map((layer) => layer.id));
     for (const node of nodes) {
+        if (node.layerId !== undefined && !layerIds.has(node.layerId)) throw new Error("LAYER_NOT_FOUND");
         const groupId = node.metadata?.groupId;
         if (groupId !== undefined && (node.type === CanvasNodeType.Group || byId.get(groupId)?.type !== CanvasNodeType.Group)) throw new Error("GROUP_MEMBER_INVALID");
     }
@@ -134,7 +190,7 @@ export function applyOps<T extends CanvasGraph>(document: T, ops: CanvasDocument
         if (links.has(key)) throw new Error("CONNECTION_ID_EXISTS");
         links.add(key);
     }
-    return nodes === document.nodes && connections === document.connections ? document : { ...document, nodes, connections };
+    return nodes === document.nodes && connections === document.connections && layers === document.layers ? document : { ...document, nodes, connections, layers };
 }
 
 function moveNodes(nodes: CanvasNodeData[], items: Extract<CanvasDocumentOp, { type: "move_nodes" }>["items"]) {
