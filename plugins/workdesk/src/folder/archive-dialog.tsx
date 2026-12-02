@@ -1,48 +1,24 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { FolderPlus, X } from "lucide-react";
 import type { PluginCanvasOverlay, PluginContext } from "@infinite-canvas/plugin-sdk";
 import { directoryPicker } from "../shelf/model";
 import { archiveTo, closeArchive, createFolder, folderChoices, readArchiveRequest, resolveFolder, subscribeArchive } from "./archive";
 
-const SPAN = 20000;
+type Runtime = {
+    reactDom?: { createPortal?: (node: React.ReactNode, container: Element) => React.ReactNode };
+};
 
-function ArchiveDialogBody({ ctx }: { ctx: PluginContext }) {
-    const request = useSyncExternalStore(subscribeArchive, readArchiveRequest, readArchiveRequest);
-    const canvas = useMemo(() => ctx.canvas(), [ctx]);
-    const anchor = useRef<HTMLDivElement | null>(null);
-    const [center, setCenter] = useState({ x: 0, y: 0 });
+/** 对话框本体：挂在 body 上，屏幕坐标居中，不受画布缩放与浮窗层级影响。 */
+function ArchiveDialog({ ctx, ids }: { ctx: PluginContext; ids: readonly string[] }) {
     const [folders, setFolders] = useState<{ id: string; name: string }[]>([]);
     const [busy, setBusy] = useState("");
     const [note, setNote] = useState("");
 
     useEffect(() => {
-        if (!request) return;
-        setNote("");
         void folderChoices(ctx).then(setFolders).catch(() => setFolders([]));
-    }, [ctx, request]);
-
-    // 把对话框钉在屏幕正中间：量出世界原点在屏幕上的位置，再反算世界坐标（1/k 反向缩放保持屏幕尺寸）。
-    useLayoutEffect(() => {
-        if (!request) return;
-        const measure = () => {
-            const rect = anchor.current?.getBoundingClientRect();
-            if (!rect) return;
-            const k = canvas.getSnapshot().viewport.k || 1;
-            const x = (window.innerWidth / 2 - rect.left) / k;
-            const y = (window.innerHeight / 2 - rect.top) / k;
-            setCenter((old) => (Math.abs(old.x - x) < 0.5 && Math.abs(old.y - y) < 0.5 ? old : { x, y }));
-        };
-        measure();
-        window.addEventListener("resize", measure);
-        const stop = canvas.subscribe(measure);
-        return () => {
-            window.removeEventListener("resize", measure);
-            stop();
-        };
-    }, [canvas, request]);
+    }, [ctx]);
 
     useEffect(() => {
-        if (!request) return;
         const onKey = (event: KeyboardEvent) => {
             if (event.key !== "Escape") return;
             event.stopPropagation();
@@ -50,11 +26,7 @@ function ArchiveDialogBody({ ctx }: { ctx: PluginContext }) {
         };
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
-    }, [request]);
-
-    if (!request) return null;
-    const ids = request.ids;
-    const k = canvas.getSnapshot().viewport.k || 1;
+    }, []);
 
     const run = async (label: string, pick: () => Promise<FileSystemDirectoryHandle | null>) => {
         if (busy) return;
@@ -66,13 +38,13 @@ function ArchiveDialogBody({ ctx }: { ctx: PluginContext }) {
                 setBusy("");
                 return;
             }
+            const canvas = ctx.canvas();
             const result = await archiveTo(ctx, canvas, ids, handle);
             if (result.written === 0) {
                 setNote(result.error ?? "没有写入任何文件");
                 setBusy("");
                 return;
             }
-            setNote(`已写入 ${result.written} 个文件${result.skipped > 0 ? `，跳过 ${result.skipped} 个无素材的节点` : ""}`);
             closeArchive();
         } catch (error) {
             setNote(error instanceof Error ? error.message : "归档失败");
@@ -80,11 +52,8 @@ function ArchiveDialogBody({ ctx }: { ctx: PluginContext }) {
         }
     };
 
-    return <div className="wd-modal-backdrop" style={{ left: -SPAN, top: -SPAN, width: SPAN * 2, height: SPAN * 2 }}
-        onPointerDown={() => { if (!busy) closeArchive(); }}>
-        <div ref={anchor} style={{ position: "absolute", left: SPAN, top: SPAN, width: 0, height: 0 }} />
-        <div className="wd-modal" style={{ left: center.x + SPAN, top: center.y + SPAN, transform: `translate(-50%, -50%) scale(${1 / k})` }}
-            onPointerDown={(event) => event.stopPropagation()}>
+    return <div className="wd-modal-backdrop" onPointerDown={() => { if (!busy) closeArchive(); }}>
+        <div className="wd-modal" onPointerDown={(event) => event.stopPropagation()}>
             <header className="wd-modal-head">
                 <span>移入文件夹</span>
                 <button type="button" className="wd-icon-btn" title="关闭" onClick={() => closeArchive()}><X size={14} /></button>
@@ -113,7 +82,27 @@ function ArchiveDialogBody({ ctx }: { ctx: PluginContext }) {
     </div>;
 }
 
-/** 归档对话框：渲染在画布世界坐标里，用 1/k 反向缩放保持屏幕尺寸，遮罩覆盖整个可视区。 */
+/** 用宿主导出的 react-dom 把对话框渲染到 body，保证盖在画布浮窗之上。 */
+function ArchivePortal({ ctx }: { ctx: PluginContext }) {
+    const request = useSyncExternalStore(subscribeArchive, readArchiveRequest, readArchiveRequest);
+    const [host, setHost] = useState<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+        const element = document.createElement("div");
+        element.className = "wd-modal-host";
+        document.body.appendChild(element);
+        setHost(element);
+        return () => {
+            element.remove();
+            setHost(null);
+        };
+    }, []);
+
+    const portal = (globalThis as { InfiniteCanvasRuntime?: Runtime }).InfiniteCanvasRuntime?.reactDom?.createPortal;
+    if (!host || !portal || !request) return null;
+    return portal(<ArchiveDialog ctx={ctx} ids={request.ids} />, host);
+}
+
 export const archiveDialogOverlay: PluginCanvasOverlay = {
-    Content: ({ ctx }) => <ArchiveDialogBody ctx={ctx} />,
+    Content: ({ ctx }) => <ArchivePortal ctx={ctx} />,
 };
