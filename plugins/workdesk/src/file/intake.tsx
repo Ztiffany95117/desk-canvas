@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { canvasImportMedia } from "@infinite-canvas/plugin-sdk/builtin";
 import type { CanvasOverlayView, PluginContext } from "@infinite-canvas/plugin-sdk";
-import { FILE_NODE, FOLDER_NODE, FOLDER_SIZE, registerFolder, rememberFolder, resolveHandle, writeFiles } from "../folder/model";
+import { FILE_NODE, FOLDER_NODE, FOLDER_SIZE, copyFolderInto, folderMeta, registerFolder, rememberFolder, resolveHandle, writeFiles } from "../folder/model";
 import { FOLDER_DROP_EVENT } from "../shelf/drag";
 import { fileMeta, isMediaFile, storeIncomingFile } from "./model";
 
@@ -149,6 +149,27 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
                 const consumed: string[] = [];
                 let failure: unknown = null;
                 for (const batch of batches) {
+                    // 文件夹卡片拖进来：在目标目录里新建同名子文件夹，把源目录内容复制进去。
+                    if (batch.node.type === FOLDER_NODE) {
+                        const source = folderMeta(batch.node.metadata);
+                        if (!source) {
+                            failure = new Error("文件夹卡片缺少目录信息");
+                            continue;
+                        }
+                        try {
+                            const from = await resolveHandle(source.folderId, "read", true);
+                            if (!from.ok) throw new Error(from.reason === "missing" ? "源文件夹已失效，请重新添加文件夹卡片" : "需要源文件夹的读取授权");
+                            const to = await resolveHandle(folderId, "readwrite", true);
+                            if (!to.ok) throw new Error(to.reason === "missing" ? "目标文件夹已失效，请重新添加文件夹卡片" : "目标文件夹需要写入授权");
+                            const result = await copyFolderInto(from.handle, to.handle, source.name, ctx.signal);
+                            if (result.failed.length > 0) throw new Error(`有 ${result.failed.length} 个条目复制失败`);
+                            window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId } }));
+                            consumed.push(batch.node.id);
+                        } catch (error) {
+                            failure = error;
+                        }
+                        continue;
+                    }
                     // 工作台的文件节点把本体存在插件存储里，按 metadata 取回。
                     if (batch.node.type === FILE_NODE) {
                         const meta = fileMeta(batch.node.metadata);

@@ -83,6 +83,23 @@ type CopyTarget = FileSystemDirectoryHandle & {
 
 export type CopyResult = { files: number; failed: { name: string; error: string }[] };
 
+type Resolvable = FileSystemDirectoryHandle & { resolve?(handle: FileSystemHandle): Promise<string[] | null> };
+
+// 导出与拖入共用：目标目录里新建同名子目录（重名加序号），再把源目录内容复制进去。
+export async function copyFolderInto(source: FileSystemDirectoryHandle, parent: FileSystemDirectoryHandle, name: string, signal?: AbortSignal): Promise<CopyResult & { name: string }> {
+    const taken = new Set<string>();
+    for await (const entry of (parent as CopySource).values()) taken.add(entry.name);
+    const targetName = uniqueName(name || "文件夹", taken);
+    const target = await (parent as CopyTarget).getDirectoryHandle(targetName, { create: true });
+    const resolve = (source as Resolvable).resolve;
+    if (typeof resolve === "function") {
+        const path = await resolve.call(source, target);
+        if (path && path.length > 0) throw new Error("不能把文件夹复制到它自己的子目录里");
+    }
+    const result = await copyDirectory(source, target, signal);
+    return { ...result, name: targetName };
+}
+
 // 复制目录内容到目标目录：同名文件按 uniqueName 另存，同名子目录直接合并。
 export async function copyDirectory(source: FileSystemDirectoryHandle, target: FileSystemDirectoryHandle, signal?: AbortSignal): Promise<CopyResult> {
     const taken = await folderFileNames(target);
