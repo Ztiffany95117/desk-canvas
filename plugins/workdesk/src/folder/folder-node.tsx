@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AudioLines, ChevronRight, File as FileIcon, FileText, Folder as FolderIcon, FolderOpen, FolderOutput, LayoutGrid, List, Maximize2, Minimize2, ShieldCheck, Upload, Video } from "lucide-react";
 import type { CanvasNodeContext, CanvasNodeDefinition } from "@infinite-canvas/plugin-sdk";
 import { directoryPicker, formatSize, kindOf, listChildren, listFileHandles, type ShelfKind } from "../shelf/model";
-import { FOLDER_NODE, FOLDER_SIZE, copyDirectory, folderMeta, resolveHandle, writeFiles, type FolderMeta } from "./model";
+import { FOLDER_NODE, FOLDER_SIZE, copyFolderInto, folderMeta, resolveHandle, writeFiles, type FolderMeta } from "./model";
 
 type Entry = { name: string; kind: ShelfKind; size: number };
 type FolderState = { status: "loading" | "ready" | "auth" | "missing" | "error"; message?: string; entries: Entry[]; previews: string[] };
@@ -189,7 +189,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         return () => window.removeEventListener("canvas:files-drop", onDrop);
     }, [meta?.folderId]);
 
-    // 导出：选一个本机目录，把卡片对应目录的内容（含子目录）复制过去，同名文件不覆盖。
+    // 导出：选一个本机目录，在里面新建同名文件夹，再把卡片目录的内容（含子目录）复制进去。
     const exportTo = async () => {
         if (!meta || exporting) return;
         const pick = directoryPicker();
@@ -202,7 +202,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
             const destination = await pick({ mode: "readwrite", id: "workdesk-folder-export" });
             const resolved = await resolveHandle(meta.folderId, "read", true);
             if (!resolved.ok) throw new Error(resolved.reason === "missing" ? "文件夹已失效，请重新添加文件夹卡片" : "需要文件夹的读取授权");
-            const result = await copyDirectory(resolved.handle, destination, ctx.plugin.signal);
+            const result = await copyFolderInto(resolved.handle, destination, meta.name, ctx.plugin.signal);
             ctx.updateMetadata({ lastError: result.failed.length ? `有 ${result.failed.length} 个文件导出失败` : undefined });
             setNotice(`已导出 ${result.files} 个文件`);
             window.clearTimeout(noticeTimer.current);
