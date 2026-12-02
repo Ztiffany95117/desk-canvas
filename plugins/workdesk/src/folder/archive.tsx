@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { PluginCanvas, PluginContext, PluginMenu, PluginMenuItemContentProps } from "@infinite-canvas/plugin-sdk";
-import { FolderInput, FolderPlus, Loader2 } from "lucide-react";
-import { directoryPicker, loadHandle, permission, readFolders } from "../shelf/model";
+import { FolderInput } from "lucide-react";
+import type { PluginCanvas, PluginContext, PluginMenu } from "@infinite-canvas/plugin-sdk";
+import { loadHandle, permission, readFolders } from "../shelf/model";
 import { registerFolder, rememberFolder, writeFiles, FILE_NODE } from "./model";
 
 type NodeLike = {
@@ -62,9 +61,9 @@ async function sourcesOf(ctx: PluginContext, node: NodeLike): Promise<Source[]> 
     return sources;
 }
 
-type ArchiveResult = { written: number; removed: number; skipped: number; error?: string };
+export type ArchiveResult = { written: number; removed: number; skipped: number; error?: string };
 
-async function archiveTo(ctx: PluginContext, canvas: PluginCanvas, nodeIds: readonly string[], handle: FileSystemDirectoryHandle): Promise<ArchiveResult> {
+export async function archiveTo(ctx: PluginContext, canvas: PluginCanvas, nodeIds: readonly string[], handle: FileSystemDirectoryHandle): Promise<ArchiveResult> {
     const nodes = canvas.getSnapshot().nodes.filter((node) => nodeIds.includes(node.id)) as unknown as NodeLike[];
     const files: File[] = [];
     const archived: string[] = [];
@@ -86,84 +85,46 @@ async function archiveTo(ctx: PluginContext, canvas: PluginCanvas, nodeIds: read
     return { written: result.names.length, removed: archived.length, skipped, error: result.failed[0]?.error };
 }
 
-function ArchivePicker({ ctx, canvas, target }: PluginMenuItemContentProps) {
-    const [folders, setFolders] = useState<{ id: string; name: string }[]>([]);
-    const [busy, setBusy] = useState(false);
-    const [note, setNote] = useState<string | null>(null);
-    const nodeIds = useMemo(() => {
-        if ("nodeIds" in target && Array.isArray(target.nodeIds)) return target.nodeIds;
-        if ("nodeId" in target && typeof target.nodeId === "string") return [target.nodeId];
-        return [];
-    }, [target]);
+/** 当前待归档的节点；由「移入文件夹…」菜单项打开，由对话框浮层消费。 */
+export type ArchiveRequest = { ids: readonly string[] } | null;
+let request: ArchiveRequest = null;
+const listeners = new Set<() => void>();
 
-    useEffect(() => {
-        let alive = true;
-        readFolders(ctx.storage).then((records) => {
-            if (alive) setFolders(records.map((record) => ({ id: record.id, name: record.name })));
-        }).catch(() => undefined);
-        return () => { alive = false; };
-    }, [ctx]);
+export function readArchiveRequest(): ArchiveRequest {
+    return request;
+}
 
-    const run = useCallback(async (handle: FileSystemDirectoryHandle) => {
-        setBusy(true);
-        try {
-            const allowed = await permission(handle, true, "readwrite");
-            if (!allowed) {
-                setNote("没有写入权限，请在弹窗里允许修改文件。");
-                return;
-            }
-            const result = await archiveTo(ctx, canvas, nodeIds, handle);
-            if (result.error) setNote(result.error);
-            else setNote(`已归档 ${result.written} 个文件${result.skipped ? `，跳过 ${result.skipped} 个内容` : ""}`);
-        } catch (error) {
-            setNote(error instanceof Error ? error.message : String(error));
-        } finally {
-            setBusy(false);
-        }
-    }, [canvas, ctx, nodeIds]);
+export function openArchive(ids: readonly string[]) {
+    request = { ids: [...ids] };
+    for (const listener of [...listeners]) listener();
+}
 
-    const pickExisting = useCallback(async (folderId: string) => {
-        const handle = await loadHandle(folderId);
-        if (!handle) {
-            setNote("这个文件夹句柄已失效，请重新选择目录。");
-            return;
-        }
-        await run(handle);
-    }, [run]);
+export function closeArchive() {
+    request = null;
+    for (const listener of [...listeners]) listener();
+}
 
-    const pickNew = useCallback(async () => {
-        const picker = directoryPicker();
-        if (!picker) {
-            setNote("当前浏览器不支持选择目录，请用 Chrome 打开。");
-            return;
-        }
-        const handle = await picker({ id: "workdesk-archive", mode: "readwrite" });
-        const folderId = await registerFolder(handle);
-        await rememberFolder(ctx.storage, handle, folderId);
-        setFolders((prev) => [...prev, { id: folderId, name: handle.name }]);
-        await run(handle);
-    }, [ctx, run]);
+export function subscribeArchive(listener: () => void) {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+}
 
-    return (
-        <div className="wd-archive">
-            <p className="wd-archive-hint">把选中的 {nodeIds.length} 个内容复制到文件夹，成功后从画布移除。</p>
-            {folders.length > 0 ? (
-                <div className="wd-archive-list">
-                    {folders.map((folder) => (
-                        <button key={folder.id} type="button" className="wd-archive-row" disabled={busy} onClick={() => void pickExisting(folder.id)}>
-                            <FolderInput size={14} />
-                            <span className="wd-row-name">{folder.name}</span>
-                        </button>
-                    ))}
-                </div>
-            ) : null}
-            <button type="button" className="wd-btn" disabled={busy} onClick={() => void pickNew()}>
-                {busy ? <Loader2 size={14} className="wd-spin" /> : <FolderPlus size={14} />}
-                选择文件夹并移入
-            </button>
-            {note ? <p className="wd-archive-note">{note}</p> : null}
-        </div>
-    );
+export async function folderChoices(ctx: PluginContext) {
+    const records = await readFolders(ctx.storage);
+    return records.map((record) => ({ id: record.id, name: record.name }));
+}
+
+export async function resolveFolder(folderId: string, request: boolean) {
+    const handle = await loadHandle(folderId);
+    if (!handle) return null;
+    const allowed = await permission(handle, request, "readwrite");
+    return allowed ? handle : null;
+}
+
+export async function createFolder(ctx: PluginContext, handle: FileSystemDirectoryHandle) {
+    const folderId = await registerFolder(handle);
+    await rememberFolder(ctx.storage, handle, folderId);
+    return { id: folderId, name: handle.name };
 }
 
 export const archiveMenu: PluginMenu = {
@@ -175,9 +136,10 @@ export const archiveMenu: PluginMenu = {
         return [
             {
                 id: "workdesk:archive",
-                type: "content",
-                title: "移入文件夹",
-                Content: ArchivePicker,
+                type: "action",
+                title: "移入文件夹…",
+                icon: <FolderInput size={14} />,
+                run: () => openArchive(ids),
             },
         ];
     },

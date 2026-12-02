@@ -6,7 +6,6 @@ import { annotationColors, annotationState, annotationWidths, brushSizes, clearA
 const TOOLS: { tool: AnnotationTool; label: string; key: string; Icon: typeof Minus }[] = [
     { tool: "select", label: "选择", key: "V", Icon: MousePointer2 },
     { tool: "pen", label: "画笔", key: "P", Icon: Pencil },
-    { tool: "line", label: "直线", key: "L", Icon: Minus },
     { tool: "arrow", label: "箭头", key: "A", Icon: ArrowUpRight },
     { tool: "rect", label: "矩形", key: "R", Icon: Square },
     { tool: "ellipse", label: "圆圈", key: "O", Icon: Circle },
@@ -47,7 +46,7 @@ export function AnnotationTab({ ctx }: { ctx: PluginContext }) {
             </button>
         </div>
         <div className="wd-anno-list">
-            {state.items.length === 0 ? <p className="wd-empty">选画笔可自由手写，按住 Shift 画直线；选其他工具按住拖动即可。Delete 删除选中，Esc 退出。</p> : state.items.map((item) => <div key={item.id} className="wd-anno-row" data-active={state.selectedId === item.id} onClick={() => setAnnotationState({ tool: "select", selectedId: item.id })}>
+            {state.items.length === 0 ? <p className="wd-empty">选画笔可自由手写；按住 Shift 先点起点、再点终点即可连成直线（PS 式两点画线）。其他工具按住拖动即可。Delete 删除选中，Esc 退出。</p> : state.items.map((item) => <div key={item.id} className="wd-anno-row" data-active={state.selectedId === item.id} onClick={() => setAnnotationState({ tool: "select", selectedId: item.id })}>
                 <span className="wd-dot" style={{ background: item.color }} />
                 <span className="wd-name">{TYPE_LABEL[item.type]}{item.text ? `：${item.text}` : item.index ? ` ${item.index}` : ""}{item.type === "pen" ? `（${item.points?.length ?? 0} 点）` : ""}</span>
                 <button type="button" className="wd-tool" style={{ flex: "0 0 auto", border: "none", padding: 2, background: "transparent" }} aria-label="删除批注" onClick={(event) => { event.stopPropagation(); removeAnnotation(item.id); saveAnnotations(ctx); }}><X size={13} /></button>

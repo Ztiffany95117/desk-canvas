@@ -85,7 +85,8 @@ export const workdeskCss = `
 .wd-folder-error { color: #ef4444; }
 .wd-folder-tip { display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; flex: 1 1 auto; padding: 10px; color: var(--muted-foreground); font-size: 12px; text-align: center; }
 .wd-folder-panel { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; font-size: 13px; color: var(--foreground); }
-.wd-folder-panel-head { display: flex; flex-direction: column; gap: 6px; }
+.wd-folder-panel-head { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.wd-folder-panel-gap { flex: 1 1 auto; }
 .wd-file-card { display: flex; flex-direction: column; gap: 6px; height: 100%; padding: 12px; box-sizing: border-box; justify-content: center; }
 .wd-file-icon { color: var(--muted-foreground); display: flex; }
 .wd-file-name { font-size: 13px; font-weight: 600; color: var(--foreground); white-space: normal; overflow-wrap: anywhere; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; }
@@ -116,4 +117,14 @@ export const workdeskCss = `
 .wd-tile-thumb { width: 100%; height: 62px; object-fit: cover; border-radius: 6px; }
 .wd-tile-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .wd-tile-size { font-size: 10px; color: var(--muted-foreground); }
+.wd-modal-backdrop { position: absolute; background: rgba(0, 0, 0, 0.45); pointer-events: auto; }
+.wd-modal { position: absolute; width: 420px; max-width: 92vw; display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--popover); color: var(--foreground); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45); }
+.wd-modal-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; }
+.wd-modal-note { margin: 0; font-size: 11px; line-height: 1.5; color: var(--muted-foreground); }
+.wd-modal-list { display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow: auto; }
+.wd-modal-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--foreground); cursor: pointer; font-size: 12px; text-align: left; }
+.wd-modal-row:hover { background: var(--accent); border-color: var(--border); }
+.wd-modal-row:disabled { opacity: 0.55; cursor: default; }
+.wd-modal-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wd-error { color: #f87171; }
 `;

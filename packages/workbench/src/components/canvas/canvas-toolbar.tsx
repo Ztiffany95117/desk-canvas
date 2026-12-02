@@ -2,9 +2,10 @@ import type { ReactNode } from "react";
 import { PluginError } from "@infinite-canvas/shared/plugins";
 import { CanvasMenuContent } from "./canvas-menu-content";
 import { CanvasToolbarContent } from "./canvas-toolbar-content";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RadioGroup } from "radix-ui";
 import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
+import { canvasWidgets } from "@infinite-canvas/plugin-sdk/builtin";
 import { toast } from "sonner";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { CircleDot, Grid2x2, Info, Moon, PenLine, Square, Sun } from "lucide-react";
@@ -13,12 +14,13 @@ import { canvasThemes, type CanvasBackgroundMode, type CanvasColorTheme } from "
 import type { CanvasSession } from "@workbench/lib/canvas/canvas-session";
 import type { CanvasViewController } from "@workbench/lib/canvas/canvas-view";
 import { setCanvasPreferences } from "@workbench/lib/canvas/canvas-view-commands";
+import { patchWidgetState, useWidgetStates } from "@workbench/lib/canvas/widget-state";
+import { canvasBinding, getPluginContributions } from "@workbench/lib/plugins/runtime";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
+import { usePluginStore } from "@workbench/stores/use-plugin-store";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { AnimatedThemeToggler } from "@workbench/components/ui/animated-theme-toggler";
 import { useCanvasToolbar, type CanvasToolbarPanel } from "@workbench/components/canvas/use-canvas-toolbar";
-import { useCanvasSidePanelStore } from "@workbench/stores/use-canvas-side-panel-store";
-import { resolveCanvasSideTabs } from "@workbench/lib/plugins/canvas-side-tabs";
 
 const backgroundOptions = [
     { value: "dots", label: "点", Icon: CircleDot },
@@ -47,14 +49,17 @@ export function CanvasToolbar({ session, view }: { session: CanvasSession; view:
         if (!view.scope.signal.aborted && !(error instanceof PluginError && ["PLUGIN_INACTIVE", "PLUGIN_SCOPE_CLOSED", "PLUGIN_PROJECT_CHANGED"].includes(error.code))) toast.error("暂时无法保存画布外观，请重试。", workbenchMessageOptions.error);
     };
 
-    // 批注入口：跳到提供「批注」面板的插件标签（workdesk:annotations），已打开时再点则收起。
-    const openAnnotations = () => {
-        const state = useCanvasSidePanelStore.getState();
-        const { tabs } = resolveCanvasSideTabs(state.selectedTab);
-        const match = tabs.find(({ item, entry }) => entry.id.endsWith(":annotations") && !item.hidden);
-        if (!match) return;
-        if (state.panelOpen && state.selectedTab === match.entry.id) state.closePanel();
-        else state.openTab(match.entry.id);
+    // 批注入口：开合提供「批注」面板的插件浮窗（贡献 id 以 :annotations 结尾）。
+    const widgetRevision = usePluginStore((state) => state.revision);
+    const widgetStates = useWidgetStates(session.projectId);
+    const annotationWidgetId = useMemo(() => {
+        const binding = { ...canvasBinding(session), kind: "view" as const, viewId: `canvas-widgets:${session.projectId}` };
+        return getPluginContributions(canvasWidgets, binding).find(({ entry }) => entry.id.includes("annotations"))?.entry.id;
+    }, [session, widgetRevision]);
+    const annotationsOpen = annotationWidgetId ? !widgetStates[annotationWidgetId]?.hidden : false;
+    const toggleAnnotations = () => {
+        if (!annotationWidgetId) return;
+        patchWidgetState(session.projectId, annotationWidgetId, { hidden: annotationsOpen });
     };
 
     // Close extension-node and canvas-appearance popovers when clicking outside the toolbar and its panels.
@@ -79,10 +84,11 @@ export function CanvasToolbar({ session, view }: { session: CanvasSession; view:
                 <button
                     type="button"
                     data-canvas-action="builtin:annotations"
+                    data-active={annotationsOpen}
                     aria-label="批注"
                     title="批注"
-                    onClick={openAnnotations}
-                    className="inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs transition hover:bg-black/5 dark:hover:bg-white/10 [&_svg]:size-4"
+                    onClick={toggleAnnotations}
+                    className="inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs transition hover:bg-black/5 data-[active=true]:bg-black/10 dark:hover:bg-white/10 dark:data-[active=true]:bg-white/15 [&_svg]:size-4"
                     style={{ color: theme.toolbar.item }}
                 >
                     <PenLine />

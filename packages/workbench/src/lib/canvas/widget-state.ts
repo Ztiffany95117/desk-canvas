@@ -6,11 +6,8 @@ export type CanvasWidgetStates = Record<string, CanvasWidgetState>;
 
 const keyOf = (projectId: string) => `canvas-widgets:${projectId}`;
 const EMPTY: CanvasWidgetStates = Object.freeze({});
-const NO_TABS: readonly string[] = Object.freeze([]);
 const listeners = new Map<string, Set<() => void>>();
 const cache = new Map<string, CanvasWidgetStates>();
-const replaced = new Map<string, readonly string[]>();
-const replacedListeners = new Map<string, Set<() => void>>();
 
 function emit(map: Map<string, Set<() => void>>, projectId: string) {
     const group = map.get(projectId);
@@ -34,7 +31,7 @@ function track(map: Map<string, Set<() => void>>, projectId: string, listener: (
     };
 }
 
-/** 浮窗的位置/尺寸/收起状态，按项目存 localStorage；侧栏与浮窗层共用同一份。 */
+/** 浮窗的位置/尺寸/收起状态，按项目存 localStorage。 */
 export function readWidgetStates(projectId: string): CanvasWidgetStates {
     const cached = cache.get(projectId);
     if (cached) return cached;
@@ -73,26 +70,6 @@ export function useWidgetStates(projectId: string): CanvasWidgetStates {
         (listener) => subscribeWidgetStates(projectId, listener),
         () => readWidgetStates(projectId),
         () => EMPTY,
-    );
-}
-
-/** 当前可见、且声明了 replacesTab 的浮窗所替换掉的侧栏标签 id。 */
-export function readReplacedTabs(projectId: string): readonly string[] {
-    return replaced.get(projectId) ?? NO_TABS;
-}
-
-export function setReplacedTabs(projectId: string, ids: readonly string[]) {
-    const current = readReplacedTabs(projectId);
-    if (current.length === ids.length && current.every((id, index) => id === ids[index])) return;
-    replaced.set(projectId, Object.freeze([...ids]));
-    emit(replacedListeners, projectId);
-}
-
-export function useReplacedTabs(projectId: string): readonly string[] {
-    return useSyncExternalStore(
-        (listener) => track(replacedListeners, projectId, listener),
-        () => readReplacedTabs(projectId),
-        () => NO_TABS,
     );
 }
 

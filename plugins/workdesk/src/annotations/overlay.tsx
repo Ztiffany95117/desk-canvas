@@ -3,7 +3,7 @@ import type { CanvasOverlayView, PluginContext } from "@infinite-canvas/plugin-s
 import { addAnnotation, annotationState, loadAnnotations, MAX_POINTS, newAnnotation, removeAnnotation, saveAnnotations, setAnnotationState, subscribeAnnotations, updateAnnotation, type Annotation, type AnnotationTool } from "./model";
 
 const SPAN = 10000;
-const TOOL_KEYS: Record<string, AnnotationTool> = { v: "select", p: "pen", l: "line", a: "arrow", r: "rect", o: "ellipse", t: "text", n: "pin" };
+const TOOL_KEYS: Record<string, AnnotationTool> = { v: "select", p: "pen", a: "arrow", r: "rect", o: "ellipse", t: "text", n: "pin" };
 
 type Point = { x: number; y: number };
 
@@ -26,6 +26,8 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
     const [zoom, setZoom] = useState(() => canvas.getSnapshot().viewport.k);
     const [draft, setDraft] = useState<Annotation | null>(null);
     const draftRef = useRef<Annotation | null>(null);
+    /** 画笔按住 Shift 时用「上一次落笔点」作为起点，连续点击就能连成折线（PS 式两点画直线）。 */
+    const penAnchor = useRef<Point | null>(null);
 
     useEffect(() => {
         void loadAnnotations(ctx, canvas.projectId).catch((error) => console.error("[workdesk] 读取批注失败", error));
@@ -37,7 +39,7 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
         const onKey = (event: KeyboardEvent) => {
             const target = event.target as HTMLElement | null;
             if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
-            if (event.key === "Escape") { setAnnotationState({ tool: "select", selectedId: null }); return; }
+            if (event.key === "Escape") { penAnchor.current = null; setAnnotationState({ tool: "select", selectedId: null }); return; }
             if ((event.key === "Delete" || event.key === "Backspace") && annotationState().selectedId) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -89,6 +91,26 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
         }
         const base = newAnnotation(state.tool, start);
         if (state.tool === "pen") {
+            if (event.shiftKey) {
+                const anchor = penAnchor.current;
+                penAnchor.current = start;
+                if (!anchor) return;
+                const dx = start.x - anchor.x;
+                const dy = start.y - anchor.y;
+                const minX = Math.min(0, dx);
+                const minY = Math.min(0, dy);
+                const line: Annotation = {
+                    ...newAnnotation("pen", anchor),
+                    x: anchor.x + minX,
+                    y: anchor.y + minY,
+                    w: Math.abs(dx),
+                    h: Math.abs(dy),
+                    points: [{ x: -minX, y: -minY }, { x: dx - minX, y: dy - minY }],
+                };
+                addAnnotation(line);
+                saveAnnotations(ctx);
+                return;
+            }
             const path: Point[] = [{ x: 0, y: 0 }];
             const compose = (straight: boolean): Annotation => {
                 const rel = straight && path.length > 1 ? [{ x: 0, y: 0 }, path[path.length - 1]] : path;
@@ -130,6 +152,8 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
                 const current = draftRef.current;
                 draftRef.current = null;
                 setDraft(null);
+                const last = current?.points?.[(current.points?.length ?? 0) - 1];
+                if (current && last) penAnchor.current = { x: current.x + last.x, y: current.y + last.y };
                 if (current && (current.points?.length ?? 0) > 1) {
                     addAnnotation(current);
                     saveAnnotations(ctx);
@@ -188,12 +212,20 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
         if (item.type === "line") return <line key={item.id} x1={item.x} y1={item.y} x2={item.x + item.w} y2={item.y + item.h} {...stroke} strokeWidth={Math.max(item.width, 14 / k)} {...props} />;
         if (item.type === "arrow") {
             const angle = Math.atan2(item.h, item.w);
-            const size = 12 / k + item.width;
+            const head = Math.max(16, item.width * 4) / k;
             const tipX = item.x + item.w;
             const tipY = item.y + item.h;
+            const dx = Math.cos(angle);
+            const dy = Math.sin(angle);
+            const notchX = tipX - dx * head * 0.8;
+            const notchY = tipY - dy * head * 0.8;
+            const leftX = tipX - Math.cos(angle - 0.42) * head;
+            const leftY = tipY - Math.sin(angle - 0.42) * head;
+            const rightX = tipX - Math.cos(angle + 0.42) * head;
+            const rightY = tipY - Math.sin(angle + 0.42) * head;
             return <g key={item.id} {...props}>
-                <line x1={item.x} y1={item.y} x2={tipX} y2={tipY} {...stroke} strokeWidth={Math.max(item.width, 14 / k)} />
-                <polygon points={`${tipX},${tipY} ${tipX - Math.cos(angle - 0.4) * size},${tipY - Math.sin(angle - 0.4) * size} ${tipX - Math.cos(angle + 0.4) * size},${tipY - Math.sin(angle + 0.4) * size}`} fill={item.color} />
+                <line x1={item.x} y1={item.y} x2={notchX} y2={notchY} {...stroke} strokeWidth={Math.max(item.width, 14 / k)} />
+                <polygon points={`${tipX},${tipY} ${leftX},${leftY} ${notchX},${notchY} ${rightX},${rightY}`} fill={item.color} />
                 {selected ? <rect x={Math.min(item.x, tipX)} y={Math.min(item.y, tipY)} width={Math.abs(item.w)} height={Math.abs(item.h)} stroke={item.color} strokeDasharray="4 3" fill="none" vectorEffect="non-scaling-stroke" /> : null}
             </g>;
         }

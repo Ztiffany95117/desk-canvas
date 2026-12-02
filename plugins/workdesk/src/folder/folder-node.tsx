@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AudioLines, ChevronRight, File as FileIcon, FileText, Folder as FolderIcon, FolderOpen, LayoutGrid, List, Maximize2, Minimize2, RefreshCw, ShieldCheck, Upload, Video } from "lucide-react";
+import { AudioLines, ChevronRight, File as FileIcon, FileText, Folder as FolderIcon, FolderOpen, LayoutGrid, List, Maximize2, Minimize2, ShieldCheck, Upload, Video, X } from "lucide-react";
 import type { CanvasNodeContext, CanvasNodeDefinition } from "@infinite-canvas/plugin-sdk";
 import { formatSize, kindOf, listChildren, listFileHandles, type ShelfKind } from "../shelf/model";
 import { FOLDER_NODE, FOLDER_SIZE, folderMeta, resolveHandle, writeFiles, type FolderMeta } from "./model";
@@ -221,7 +221,6 @@ function FolderPanel({ ctx, onClose }: { ctx: CanvasNodeContext; onClose: () => 
     const { state, authorize, refresh } = useFolder(meta ?? { folderId: "", name: "", mode: "read" });
     const input = useRef<HTMLInputElement>(null);
     const [busy, setBusy] = useState(false);
-    const [view, setView] = useState<"grid" | "list">("grid");
     const [stack, setStack] = useState<{ name: string; handle: FileSystemDirectoryHandle }[]>([]);
     const [kids, setKids] = useState<{ folders: { name: string; handle: FileSystemDirectoryHandle }[]; entries: Entry[] } | null>(null);
     const [urls, setUrls] = useState<string[]>([]);
@@ -286,17 +285,12 @@ function FolderPanel({ ctx, onClose }: { ctx: CanvasNodeContext; onClose: () => 
 
     return <div data-canvas-no-zoom className="wd-folder-panel">
         <div className="wd-folder-panel-head">
-            <div className="wd-folder-title">
-                <FolderOpen size={14} />
-                <span className="wd-folder-name">{meta?.name || "未绑定文件夹"}</span>
-                <span className="wd-folder-count">{state.status === "ready" ? `${state.entries.length} 个文件` : ""}</span>
-            </div>
-            <div className="wd-bar">
-                <button type="button" className="wd-btn" disabled={busy || meta?.mode !== "readwrite"} onClick={() => input.current?.click()} title="把文件存入这个文件夹"><Upload size={13} /> 放入文件</button>
-                <button type="button" className="wd-btn" onClick={() => setView(view === "grid" ? "list" : "grid")} title="切换网格/详情">{view === "grid" ? <List size={13} /> : <LayoutGrid size={13} />}</button>
-                <button type="button" className="wd-icon-btn" onClick={refresh} title="刷新"><RefreshCw size={13} /></button>
-                <button type="button" className="wd-link" onClick={onClose}>关闭</button>
-            </div>
+            <FolderOpen size={14} />
+            <span className="wd-folder-name">{meta?.name || "未绑定文件夹"}</span>
+            <span className="wd-folder-count">{state.status === "ready" ? `${state.entries.length} 个文件` : ""}</span>
+            <span className="wd-folder-panel-gap" />
+            <button type="button" className="wd-btn" disabled={busy || meta?.mode !== "readwrite"} onClick={() => input.current?.click()} title="把文件存入这个文件夹"><Upload size={13} /> 放入文件</button>
+            <button type="button" className="wd-icon-btn" title="关闭" onClick={onClose}><X size={13} /></button>
         </div>
         <input ref={input} type="file" multiple hidden onChange={(event) => {
             const files = Array.from(event.target.files ?? []);
@@ -311,23 +305,17 @@ function FolderPanel({ ctx, onClose }: { ctx: CanvasNodeContext; onClose: () => 
             </span>)}
         </div> : null}
         <div className="wd-scroll">
-            {state.status !== "ready" ? <FolderStatus state={state} onAuthorize={authorize} /> : empty ? <p className="wd-empty">这个文件夹还是空的。拖文件到卡片上，或点「放入文件」。</p> : <>
+            {state.status !== "ready" ? <FolderStatus state={state} onAuthorize={authorize} /> : empty ? <p className="wd-empty">空文件夹 · 点「放入文件」或把文件拖到卡片上</p> : <>
                 {!!folders.length && <div className="wd-dir-list">{folders.map((folder) => <button type="button" key={folder.name} className="wd-dir-row" onClick={() => enter(folder.name, folder.handle)} title="打开这个子文件夹">
                     <FolderIcon size={15} />
                     <span className="wd-row-name">{folder.name}</span>
                     <ChevronRight size={13} />
                 </button>)}</div>}
-                {!!entries.length && (view === "grid"
-                    ? <div className="wd-folder-grid-view">{entries.map((entry, index) => <button type="button" key={`${entry.name}-${index}`} className="wd-tile" onClick={() => openFile(entry.name)} title={entry.name}>
-                        {entry.kind === "image" && urls[index] ? <img src={urls[index]} alt="" className="wd-tile-thumb" loading="lazy" /> : <KindIcon kind={entry.kind} />}
-                        <span className="wd-tile-name">{entry.name}</span>
-                        <span className="wd-tile-size">{formatSize(entry.size)}</span>
-                    </button>)}</div>
-                    : <div className="wd-rows">{entries.map((entry, index) => <button type="button" key={`${entry.name}-${index}`} className="wd-row" onClick={() => openFile(entry.name)}>
-                        <KindIcon kind={entry.kind} />
-                        <span className="wd-row-name" title={entry.name}>{entry.name}</span>
-                        <span className="wd-row-size">{formatSize(entry.size)}</span>
-                    </button>)}</div>)}
+                {!!entries.length && <div className="wd-rows">{entries.map((entry, index) => <button type="button" key={`${entry.name}-${index}`} className="wd-row" onClick={() => openFile(entry.name)} title={entry.name}>
+                    {entry.kind === "image" && urls[index] ? <img src={urls[index]} alt="" className="wd-thumb" loading="lazy" /> : <KindIcon kind={entry.kind} />}
+                    <span className="wd-row-name">{entry.name}</span>
+                    <span className="wd-row-size">{formatSize(entry.size)}</span>
+                </button>)}</div>}
             </>}
         </div>
     </div>;

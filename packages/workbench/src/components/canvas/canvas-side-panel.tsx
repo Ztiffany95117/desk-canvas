@@ -7,7 +7,6 @@ import type { PluginScope } from "@infinite-canvas/plugin-sdk/scope";
 import { PluginBoundary } from "@workbench/components/plugins/plugin-contributions";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
 import type { CanvasViewController } from "@workbench/lib/canvas/canvas-view";
-import { useReplacedTabs } from "@workbench/lib/canvas/widget-state";
 import { createCanvasSideTabScope, resolveCanvasSideTabs } from "@workbench/lib/plugins/canvas-side-tabs";
 import { getPluginContributions } from "@workbench/lib/plugins/runtime";
 import { CANVAS_SIDE_PANEL_MAX_WIDTH, CANVAS_SIDE_PANEL_MIN_WIDTH, CANVAS_SIDE_PANEL_MOTION_MS, useCanvasSidePanelStore } from "@workbench/stores/use-canvas-side-panel-store";
@@ -32,8 +31,7 @@ export function CanvasSidePanel({ view }: { view: CanvasViewController }) {
     const resizeCleanup = useRef<(() => void) | null>(null);
     const viewId = useId();
     usePluginStore((state) => state.revision);
-    const replacedTabs = useReplacedTabs(view.scope.projectId ?? "");
-    const { tabs, activeId } = resolveCanvasSideTabs(selectedTab, replacedTabs);
+    const { tabs, activeId } = resolveCanvasSideTabs(selectedTab);
     const selectedEntry = tabs.find(({ entry }) => entry.id === activeId)?.entry;
     const [active, setActive] = useState<{ owner: CanvasViewController; entry: RegisteredContribution<PluginCanvasSideTab>; scope: PluginScope; binding: ScopeBinding } | null>(null);
     useLayoutEffect(() => {
