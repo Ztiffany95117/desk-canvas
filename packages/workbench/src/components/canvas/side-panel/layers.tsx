@@ -1,11 +1,12 @@
-import { useMemo, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
-import { ChevronDown, ChevronUp, Eye, EyeOff, FolderInput, Lock, LockOpen, Plus, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
+import { ChevronDown, ChevronUp, Eye, EyeOff, FolderInput, Lock, LockOpen, MousePointer2, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { nanoid } from "nanoid";
 import type { PluginCanvasSideTab } from "@infinite-canvas/plugin-sdk";
-import { canvasApply } from "@infinite-canvas/plugin-sdk/builtin";
+import { canvasApply, canvasSelect } from "@infinite-canvas/plugin-sdk/builtin";
 import { getPluginErrorMessage, PluginError } from "@infinite-canvas/shared/plugins";
 import type { CanvasDocumentOp } from "@infinite-canvas/shared/canvas/ops/apply";
+import { isNodeLocked, isNodeVisible, nodeLayer } from "@infinite-canvas/shared/canvas/ops/layers";
 import type { CanvasLayer } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
@@ -19,6 +20,7 @@ export function CanvasLayersTab({ ctx }: ComponentProps<PluginCanvasSideTab["Con
     const layers = snapshot.layers;
     const selectedNodeIds = snapshot.selection.nodeIds;
     const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+    const [menu, setMenu] = useState<{ layer: CanvasLayer; x: number; y: number } | null>(null);
     const skipRenameRef = useRef(false);
 
     const counts = useMemo(() => {
@@ -35,11 +37,38 @@ export function CanvasLayersTab({ ctx }: ComponentProps<PluginCanvasSideTab["Con
         return node?.layerId && layers.some((layer) => layer.id === node.layerId) ? node.layerId : layers[0]?.id;
     }, [layers, selectedNodeIds, snapshot.nodes]);
 
+    // 右键菜单：点外部、滚动或 Esc 关闭；菜单自身阻止 pointerdown 冒泡。
+    useEffect(() => {
+        if (!menu) return;
+        const close = () => setMenu(null);
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setMenu(null);
+        };
+        window.addEventListener("pointerdown", close);
+        window.addEventListener("keydown", onKey);
+        window.addEventListener("scroll", close, true);
+        return () => {
+            window.removeEventListener("pointerdown", close);
+            window.removeEventListener("keydown", onKey);
+            window.removeEventListener("scroll", close, true);
+        };
+    }, [menu]);
+
+    const report = (error: unknown) => {
+        if (!ctx.signal.aborted && !(error instanceof PluginError && ["PLUGIN_INACTIVE", "PLUGIN_SCOPE_CLOSED", "PLUGIN_PROJECT_CHANGED"].includes(error.code))) toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error);
+    };
+
     const run = (ops: CanvasDocumentOp[]) => {
         if (ctx.signal.aborted) return;
-        void ctx.commands.execute(canvasApply, { ops }, { scope: ctx.scope }).catch((error) => {
-            if (!ctx.signal.aborted && !(error instanceof PluginError && ["PLUGIN_INACTIVE", "PLUGIN_SCOPE_CLOSED", "PLUGIN_PROJECT_CHANGED"].includes(error.code))) toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error);
-        });
+        void ctx.commands.execute(canvasApply, { ops }, { scope: ctx.scope }).catch(report);
+    };
+
+    // 点图层行：选中该层里可见且未锁定的元素。
+    const selectLayer = (layer: CanvasLayer) => {
+        if (ctx.signal.aborted) return;
+        const nodeIds = snapshot.nodes.filter((node) => nodeLayer(node, layers)?.id === layer.id && isNodeVisible(node, layers) && !isNodeLocked(node, layers)).map((node) => node.id);
+        if (!nodeIds.length) return;
+        void ctx.commands.execute(canvasSelect, { nodeIds, connectionId: null }, { scope: ctx.scope }).catch(report);
     };
 
     const rename = (layer: CanvasLayer) => {
@@ -63,6 +92,8 @@ export function CanvasLayersTab({ ctx }: ComponentProps<PluginCanvasSideTab["Con
     // 图层数组从下到上存储，面板按从上到下的视觉顺序展示。
     const rows = useMemo(() => layers.map((layer, index) => ({ layer, index })).reverse(), [layers]);
 
+    const menuIndex = menu ? layers.findIndex((item) => item.id === menu.layer.id) : -1;
+
     return <div className="flex h-full flex-col">
         <div className="flex items-center gap-2 px-3 pb-2.5 pt-1">
             <span className="min-w-0 truncate text-xs font-medium opacity-60">图层</span>
@@ -72,7 +103,11 @@ export function CanvasLayersTab({ ctx }: ComponentProps<PluginCanvasSideTab["Con
             {rows.map(({ layer, index }, rowIndex) => {
                 const isEditing = editing?.id === layer.id;
                 const count = counts.get(layer.id) ?? 0;
-                return <div key={layer.id} className="group flex items-center gap-1 rounded-lg py-1 pl-1 pr-1.5 transition hover:bg-black/5 dark:hover:bg-white/5" style={layer.id === activeLayerId ? { background: theme.toolbar.activeBg } : undefined}>
+                return <div key={layer.id} onClick={() => selectLayer(layer)} onContextMenu={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setMenu({ layer, x: event.clientX, y: event.clientY });
+                }} className="group flex cursor-default items-center gap-1 rounded-lg py-1 pl-1 pr-1.5 transition hover:bg-black/5 dark:hover:bg-white/5" style={layer.id === activeLayerId ? { background: theme.toolbar.activeBg } : undefined}>
                     <button type="button" className="min-w-0 flex-1 rounded-md px-1.5 py-1 text-left" title="双击重命名" onDoubleClick={() => setEditing({ id: layer.id, name: layer.name })}>
                         {isEditing ? <input autoFocus value={editing.name} onChange={(event) => setEditing({ id: layer.id, name: event.target.value })} onBlur={() => rename(layer)} onKeyDown={(event) => {
                             if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
@@ -102,9 +137,28 @@ export function CanvasLayersTab({ ctx }: ComponentProps<PluginCanvasSideTab["Con
         <div className="border-t px-3 py-2.5" style={{ borderColor: theme.toolbar.border }}>
             <button type="button" onClick={createLayer} className="flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition hover:bg-black/5 dark:hover:bg-white/10" style={{ color: theme.node.text }}><Plus className="size-3.5" />新建图层</button>
         </div>
+        {menu ? <div
+            className="fixed z-[80] w-44 overflow-hidden rounded-xl border p-1 shadow-xl"
+            style={{ left: Math.min(menu.x, window.innerWidth - 192), top: Math.min(menu.y, window.innerHeight - 250), background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
+            onPointerDown={(event) => event.stopPropagation()}
+            onContextMenu={(event) => event.preventDefault()}
+        >
+            <MenuItem icon={<Pencil className="size-3.5" />} label="重命名" onClick={() => { setEditing({ id: menu.layer.id, name: menu.layer.name }); setMenu(null); }} theme={theme} />
+            <MenuItem icon={menu.layer.visible ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />} label={menu.layer.visible ? "隐藏图层" : "显示图层"} onClick={() => { run([{ type: "update_layer", id: menu.layer.id, patch: { visible: !menu.layer.visible } }]); setMenu(null); }} theme={theme} />
+            <MenuItem icon={menu.layer.locked ? <LockOpen className="size-3.5" /> : <Lock className="size-3.5" />} label={menu.layer.locked ? "解锁图层" : "锁定图层"} onClick={() => { run([{ type: "update_layer", id: menu.layer.id, patch: { locked: !menu.layer.locked } }]); setMenu(null); }} theme={theme} />
+            <MenuItem icon={<MousePointer2 className="size-3.5" />} label="选中本层全部元素" onClick={() => { selectLayer(menu.layer); setMenu(null); }} theme={theme} />
+            <MenuItem icon={<ChevronUp className="size-3.5" />} label="上移一层" disabled={menuIndex === layers.length - 1} onClick={() => { move(menu.layer, menuIndex, 1); setMenu(null); }} theme={theme} />
+            <MenuItem icon={<ChevronDown className="size-3.5" />} label="下移一层" disabled={menuIndex <= 0} onClick={() => { move(menu.layer, menuIndex, -1); setMenu(null); }} theme={theme} />
+            <div className="my-1 h-px" style={{ background: theme.toolbar.border }} />
+            <MenuItem icon={<Trash2 className="size-3.5" />} label="删除图层" disabled={layers.length < 2} danger onClick={() => { run([{ type: "delete_layer", id: menu.layer.id }]); setMenu(null); }} theme={theme} />
+        </div> : null}
     </div>;
 }
 
+function MenuItem({ icon, label, onClick, theme, disabled, danger }: { icon: React.ReactNode; label: string; onClick: () => void; theme: CanvasTheme; disabled?: boolean; danger?: boolean }) {
+    return <button type="button" onClick={onClick} disabled={disabled} className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-30 dark:hover:bg-white/10", danger && "hover:bg-red-500/10")} style={{ color: danger ? "#ef4444" : theme.node.text }}>{icon}<span className="min-w-0 flex-1 truncate">{label}</span></button>;
+}
+
 function IconButton({ children, label, onClick, theme, disabled, danger, active, compact }: { children: React.ReactNode; label: string; onClick: () => void; theme: CanvasTheme; disabled?: boolean; danger?: boolean; active?: boolean; compact?: boolean }) {
-    return <button type="button" onClick={onClick} disabled={disabled} aria-label={label} title={label} className={cn("grid shrink-0 place-items-center rounded-md transition hover:bg-black/10 disabled:cursor-not-allowed disabled:opacity-30 dark:hover:bg-white/10", compact ? "size-4" : "size-6", active ? "opacity-100" : "opacity-55 hover:opacity-100")} style={active ? { color: theme.node.text } : danger ? { color: "#ef4444" } : undefined}>{children}</button>;
+    return <button type="button" onClick={(event) => { event.stopPropagation(); onClick(); }} disabled={disabled} aria-label={label} title={label} className={cn("grid shrink-0 place-items-center rounded-md transition hover:bg-black/10 disabled:cursor-not-allowed disabled:opacity-30 dark:hover:bg-white/10", compact ? "size-4" : "size-6", active ? "opacity-100" : "opacity-55 hover:opacity-100")} style={active ? { color: theme.node.text } : danger ? { color: "#ef4444" } : undefined}>{children}</button>;
 }
