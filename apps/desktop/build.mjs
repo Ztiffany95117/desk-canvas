@@ -1,17 +1,18 @@
 import { packager } from "@electron/packager";
 import { execFileSync } from "node:child_process";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const pkg = JSON.parse(await readFile(new URL("package.json", import.meta.url), "utf8"));
 const temporary = await mkdtemp(join(tmpdir(), "infinite-canvas-desktop-"));
+// 打包由 pnpm script 触发时 npm_execpath 指向 pnpm 入口；直接调用它可避免依赖 node_modules 里的 pnpm 包。
+const pnpmScript = process.env.npm_execpath;
+const runPnpm = (args) => execFileSync(pnpmScript ? process.execPath : "pnpm", pnpmScript ? [pnpmScript, ...args] : args, {
+    cwd: fileURLToPath(new URL("../../", import.meta.url)), stdio: "inherit",
+});
 try {
-    const require = createRequire(import.meta.url);
-    const cliRequire = createRequire(require.resolve("@ztiffany95117/desk-canvas/package.json"));
-    const pnpm = await import(pathToFileURL(join(dirname(cliRequire.resolve("pnpm/package.json")), "native-binary.mjs")).href);
     await cp(new URL("main.mjs", import.meta.url), join(temporary, "main.mjs"));
     for (const file of ["island.html", "island.css", "island.js", "island-preload.cjs", "settings.html", "settings.css", "settings.js", "settings-preload.cjs"]) {
         await cp(new URL(file, import.meta.url), join(temporary, file));
@@ -22,9 +23,8 @@ try {
         appBundleId: "com.infinitecanvas.desktop", electronVersion: pkg.devDependencies.electron,
         asar: false, prune: false, overwrite: true,
         afterCopy: [async ({ buildPath }) => {
-            execFileSync(pnpm.resolveInstalledBinary(), ["--filter", "@ztiffany95117/desk-canvas", "deploy", "--legacy", "--prod", "--ignore-scripts", join(buildPath, "cli")], {
-                cwd: fileURLToPath(new URL("../../", import.meta.url)), stdio: "inherit",
-            });
+            // hoisted 布局会生成实体目录，避免 Windows 无符号链接权限时复制 .pnpm 失败。
+            runPnpm(["--filter", "@ztiffany95117/desk-canvas", "deploy", "--prod", "--ignore-scripts", "--node-linker=hoisted", join(buildPath, "cli")]);
         }],
     });
 } finally {
