@@ -15,7 +15,8 @@ export function CanvasPluginOverlays({ session }: { session: CanvasSession }) {
     const items = getPluginContributions(canvasOverlays, binding);
     if (items.length === 0) return null;
     const view: CanvasOverlayView = { theme, getZoom: () => session.getSnapshot().viewport.k };
-    return <div className="absolute left-0 top-0" style={{ width: 0, height: 0, pointerEvents: "none" }}>
+    // z-index 让批注等浮层盖在节点之上；框选层（z-100）仍在它上面。
+    return <div className="absolute left-0 top-0" style={{ width: 0, height: 0, pointerEvents: "none", zIndex: 60 }}>
         {items.map(({ ctx, item, entry }) => {
             const Content = item.Content;
             return <PluginBoundary key={entry.id} pluginId={ctx.id} contributionId={`${entry.point}/${entry.id}`} callbackName="Content" resetKey={ctx}>
