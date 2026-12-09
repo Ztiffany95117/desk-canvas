@@ -105,6 +105,10 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     const [exporting, setExporting] = useState(false);
     const [notice, setNotice] = useState("");
     const [receive, setReceive] = useState(false);
+    // 子目录切换：保留旧内容直到新列表到达，避免闪一下「正在读取」；内容到达后换 key 播放入场动画。
+    const [navigating, setNavigating] = useState(false);
+    const [back, setBack] = useState(false);
+    const [page, setPage] = useState(0);
     const noticeTimer = useRef<number | undefined>(undefined);
 
     const current = stack.length ? stack[stack.length - 1].handle : undefined;
@@ -134,6 +138,8 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
             setStack([]);
             setKids(null);
             revokeKids();
+            setNavigating(false);
+            setBack(false);
             void preview.refresh();
         }
     };
@@ -143,12 +149,15 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         if (!open || !meta) return;
         const token = ++kidsToken.current;
         let alive = true;
+        setNavigating(true);
         void (async () => {
             setKids((old) => old ?? { status: "loading", folders: [], entries: [], urls: new Map() });
             const resolved = await resolveHandle(meta.folderId, meta.mode, false);
             if (!alive || token !== kidsToken.current) return;
             if (!resolved.ok) {
                 setKids({ status: resolved.reason, folders: [], entries: [], urls: new Map() });
+                setNavigating(false);
+                setPage((value) => value + 1);
                 return;
             }
             root.current = resolved.handle;
@@ -169,9 +178,13 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                     entries: children.files.map((file) => ({ name: file.name, kind: file.kind, size: file.size })),
                     urls,
                 });
+                setNavigating(false);
+                setPage((value) => value + 1);
             } catch (error) {
                 if (!alive || token !== kidsToken.current) return;
                 setKids({ status: "error", message: error instanceof Error ? error.message : String(error), folders: [], entries: [], urls: new Map() });
+                setNavigating(false);
+                setPage((value) => value + 1);
             }
         })();
         return () => { alive = false; };
@@ -296,11 +309,16 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         }).catch(() => undefined);
     };
 
+    // 进入子文件夹：保留当前列表，等新列表到达后整体替换并由 key 触发滑动动画。
     const openFolder = (folder: { name: string; handle: FileSystemDirectoryHandle }) => {
         const base = stack.length ? stack : root.current ? [{ name: meta?.name || "文件夹", handle: root.current }] : [];
+        setBack(false);
         setStack([...base, { name: folder.name, handle: folder.handle }]);
-        setKids(null);
-        revokeKids();
+    };
+
+    const goBack = (length: number) => {
+        setBack(true);
+        setStack(stack.slice(0, length));
     };
 
     const toggleView = () => {
@@ -357,13 +375,14 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                 </div>)
             : <div className="wd-folder-body">
                 {stack.length ? <div className="wd-crumbs">
-                    <button type="button" className="wd-crumb" onClick={() => setStack(stack.slice(0, 1))}>{meta?.name || "根目录"}</button>
+                    <button type="button" className="wd-crumb" onClick={() => goBack(1)}>{meta?.name || "根目录"}</button>
                     {stack.slice(1).map((item, index) => <span key={`${item.name}-${index}`} className="wd-crumb-wrap">
                         <ChevronRight size={12} />
-                        <button type="button" className="wd-crumb" onClick={() => setStack(stack.slice(0, index + 2))}>{item.name}</button>
+                        <button type="button" className="wd-crumb" onClick={() => goBack(index + 2)}>{item.name}</button>
                     </span>)}
                 </div> : null}
                 <div className="wd-scroll">
+                    <div key={`${stack.length}:${page}`} className="wd-folder-page" data-back={back ? "true" : "false"} data-navigating={navigating ? "true" : "false"}>
                     {kids?.status !== "ready" ? <FolderStatus state={kids ?? { status: "loading" }} onAuthorize={authorize} onRebind={rebind} onRetry={() => setRevision((value) => value + 1)} /> : empty ? <p className="wd-empty">这个文件夹还是空的。拖文件到卡片上就能存进去。</p> : view === "grid" ? (
                         <div className="wd-folder-grid-view">
                             {folders.map((folder) => <button type="button" key={`dir-${folder.name}`} className="wd-tile" data-kind="folder" onClick={() => openFolder(folder)} title={folder.name}>
@@ -389,6 +408,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                             <span className="wd-row-size">{formatSize(entry.size)}</span>
                         </button>)}</div>}
                     </>}
+                    </div>
                 </div>
             </div>}
         {busy || exporting || notice || error ? <div className="wd-folder-foot">
