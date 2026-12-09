@@ -14,10 +14,11 @@ import { logger } from "./utils/logger.js";
 export type WebHost = { middleware: RequestHandler; close: () => Promise<void> };
 export type LocalWeb = { directory: string } | { create: (http: Server) => Promise<WebHost> };
 
-export async function startLocalServer(options: { dataDirectory: string; web: LocalWeb; port: number; skipThirdPartyPlugins?: boolean; mcp?: ServerConfig["mcp"] }) {
+export async function startLocalServer(options: { dataDirectory: string; web: LocalWeb; port: number; skipThirdPartyPlugins?: boolean; builtinPlugins?: string; mcp?: ServerConfig["mcp"] }) {
     if ("directory" in options.web) await access(path.join(options.web.directory, "index.html"));
     const storage = await FsStorage.open(options.dataDirectory);
     const plugins = new PluginManager(storage, options.skipThirdPartyPlugins);
+    await plugins.seedBuiltins(options.builtinPlugins);
     let tasks: ModelTasks | undefined;
     const config: ServerConfig = { url: `http://127.0.0.1:${options.port}`, mcp: options.mcp };
     const http = createServer();

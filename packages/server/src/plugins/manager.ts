@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import { unpackTar } from "modern-tar";
@@ -60,6 +60,20 @@ export class PluginManager implements PluginAdapter {
         return this.root;
     }
 
+    /** 桌面版与命令行自带的插件：工作区里还没有同名目录时复制一份并默认启用，之后行为与手动安装一致。 */
+    async seedBuiltins(directory?: string) {
+        if (!directory) return;
+        const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+        for (const entry of entries) {
+            if (!entry.isDirectory() || !isPluginFolder(entry.name)) continue;
+            const target = path.join(this.root, entry.name);
+            if (await stat(target).then(() => true, () => false)) continue;
+            await mkdir(this.root, { recursive: true });
+            await cp(path.join(directory, entry.name), target, { recursive: true, force: true });
+            await this.mutate((state) => ({ ...state, enabled: { ...state.enabled, [entry.name]: state.enabled[entry.name] ?? true } }));
+        }
+    }
+
     /** 读取插件目录并生成记录；没有入口文件的目录不是插件。 */
     private async describe(state: ManagerState, id: string, directory = path.join(this.root, id)): Promise<InstalledPlugin | null> {
         const manifest = await readDiskJson<{ name?: string; version?: string; description?: string; author?: string }>(path.join(directory, "package.json")) ?? {};
@@ -96,8 +110,7 @@ export class PluginManager implements PluginAdapter {
     }
 
     async list() {
-        await (this.recovered ??= this.recover());
-        const state = await this.state();
+        await (this.recovered ??= this.recover());        const state = await this.state();
         const names = await readdir(this.root).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return []; throw error; });
         const records = await Promise.all(names.filter(isPluginFolder).map((id) => this.describe(state, id).catch((error) => { logger.error("读取插件目录失败", { id, error }); return null; })));
         return records.filter((record) => record !== null).map((record) => this.skipThirdPartyPlugins && !this.recoveryAllowed.has(record.package.infiniteCanvas.id) ? { ...record, startupSkipped: true } : record);
