@@ -382,6 +382,7 @@ function registerIpc() {
 void app.whenReady().then(async () => {
     await loadState();
     registerIpc();
+    Menu.setApplicationMenu(null);
     const { values } = parseArgs({
         args: process.argv.slice(process.defaultApp ? 2 : 1), strict: false, allowPositionals: true,
         options: { "data-dir": { type: "string" }, port: { type: "string" }, "skip-plugins": { type: "boolean" } },
