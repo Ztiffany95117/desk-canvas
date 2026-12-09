@@ -8,10 +8,12 @@ import { fileURLToPath } from "node:url";
 const pkg = JSON.parse(await readFile(new URL("package.json", import.meta.url), "utf8"));
 const temporary = await mkdtemp(join(tmpdir(), "infinite-canvas-desktop-"));
 // 打包由 pnpm script 触发时 npm_execpath 指向 pnpm 入口；直接调用它可避免依赖 node_modules 里的 pnpm 包。
-const pnpmScript = process.env.npm_execpath;
-const runPnpm = (args) => execFileSync(pnpmScript ? process.execPath : "pnpm", pnpmScript ? [pnpmScript, ...args] : args, {
-    cwd: fileURLToPath(new URL("../../", import.meta.url)), stdio: "inherit",
-});
+// pnpm 12 在 Windows 上可能把自己暴露成 pnpm.exe，此时不能再用 node 去执行它。
+const pnpmScript = process.env.npm_execpath ?? "";
+const pnpmAsScript = /\.(c?js|mjs)$/i.test(pnpmScript);
+const runPnpm = (args) => execFileSync(pnpmAsScript ? process.execPath : pnpmScript || "pnpm",
+    pnpmAsScript ? [pnpmScript, ...args] : args,
+    { cwd: fileURLToPath(new URL("../../", import.meta.url)), stdio: "inherit", shell: !pnpmAsScript && process.platform === "win32" });
 try {
     await cp(new URL("main.mjs", import.meta.url), join(temporary, "main.mjs"));
     for (const file of ["island.html", "island.css", "island.js", "island-preload.cjs", "settings.html", "settings.css", "settings.js", "settings-preload.cjs"]) {
@@ -19,7 +21,7 @@ try {
     }
     await writeFile(join(temporary, "package.json"), JSON.stringify({ name: "infinite-canvas", productName: pkg.productName, version: pkg.version, type: "module", main: "main.mjs" }));
     await packager({
-        dir: temporary, out: fileURLToPath(new URL("dist/", import.meta.url)), name: pkg.productName,
+        dir: temporary, out: fileURLToPath(new URL("dist/", import.meta.url)), name: "InfiniteCanvas",
         appBundleId: "com.infinitecanvas.desktop", electronVersion: pkg.devDependencies.electron,
         asar: false, prune: false, overwrite: true,
         afterCopy: [async ({ buildPath }) => {
