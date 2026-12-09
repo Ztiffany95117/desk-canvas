@@ -13,6 +13,9 @@ try {
     const cliRequire = createRequire(require.resolve("@ztiffany95117/desk-canvas/package.json"));
     const pnpm = await import(pathToFileURL(join(dirname(cliRequire.resolve("pnpm/package.json")), "native-binary.mjs")).href);
     await cp(new URL("main.mjs", import.meta.url), join(temporary, "main.mjs"));
+    for (const file of ["island.html", "island.css", "island.js", "island-preload.cjs", "settings.html", "settings.css", "settings.js", "settings-preload.cjs"]) {
+        await cp(new URL(file, import.meta.url), join(temporary, file));
+    }
     await writeFile(join(temporary, "package.json"), JSON.stringify({ name: "infinite-canvas", productName: pkg.productName, version: pkg.version, type: "module", main: "main.mjs" }));
     await packager({
         dir: temporary, out: fileURLToPath(new URL("dist/", import.meta.url)), name: pkg.productName,

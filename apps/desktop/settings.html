@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; script-src 'self' file:">
+    <title>灵动岛设置</title>
+    <link rel="stylesheet" href="settings.css">
+</head>
+<body>
+    <header>
+        <h1>灵动岛设置</h1>
+        <p>选择显示的内容，拖动调整顺序。</p>
+    </header>
+    <main>
+        <ul id="list" class="list"></ul>
+        <label class="field">
+            <span>天气城市</span>
+            <select id="city"></select>
+        </label>
+    </main>
+    <footer>
+        <button id="cancel" type="button" class="ghost">取消</button>
+        <button id="save" type="button" class="primary">保存</button>
+    </footer>
+    <script src="settings.js"></script>
+</body>
+</html>
