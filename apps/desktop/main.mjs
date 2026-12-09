@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from "electron";
 import { fork } from "node:child_process";
+import { createServer } from "node:net";
 import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -30,6 +31,20 @@ const CITIES = [
 const ISLAND_HEIGHT = 64;
 const FEED_INTERVAL = 20_000;
 const WEATHER_INTERVAL = 10 * 60_000;
+const DEFAULT_PORT = 17371;
+
+// 端口被占用时让 CLI 换一个空闲端口，避免双击启动时因为本机已有工作台而直接失败。
+function probePort(port) {
+    return new Promise((resolve) => {
+        const server = createServer();
+        server.unref();
+        server.once("error", () => resolve(0));
+        server.listen(port, "127.0.0.1", () => {
+            const actual = server.address().port;
+            server.close(() => resolve(actual));
+        });
+    });
+}
 
 let host;
 let window;
@@ -46,6 +61,21 @@ let weather;
 let weatherAt = 0;
 let weatherRetryAt = 0;
 let saveTimer;
+
+const primary = app.requestSingleInstanceLock();
+if (!primary) {
+    app.quit();
+} else {
+    app.on("second-instance", () => {
+        if (window && !window.isDestroyed()) {
+            if (window.isMinimized()) window.restore();
+            window.show();
+            window.focus();
+        } else {
+            expandFromIsland();
+        }
+    });
+}
 
 app.on("window-all-closed", () => app.quit());
 app.on("before-quit", () => {
@@ -383,6 +413,7 @@ function registerIpc() {
 }
 
 void app.whenReady().then(async () => {
+    if (!primary) return;
     await loadState();
     registerIpc();
     Menu.setApplicationMenu(null);
@@ -391,15 +422,24 @@ void app.whenReady().then(async () => {
         options: { "data-dir": { type: "string" }, port: { type: "string" }, "skip-plugins": { type: "boolean" } },
     });
     const args = ["serve"];
-    for (const key of ["data-dir", "port"]) if (values[key] !== undefined) args.push(`--${key}`, values[key]);
+    if (values["data-dir"] !== undefined) args.push("--data-dir", values["data-dir"]);
+    const port = values.port ?? ((await probePort(DEFAULT_PORT)) || (await probePort(0)));
+    args.push("--port", String(port));
     if (values["skip-plugins"]) args.push("--skip-plugins");
     const require = createRequire(import.meta.url);
     const cli = app.isPackaged ? join(app.getAppPath(), "cli") : dirname(require.resolve("@ztiffany95117/desk-canvas/package.json"));
+    const diagnostics = [];
     host = fork(join(cli, app.isPackaged ? "dist/index.js" : "src/dev.ts"), args, {
         execPath: process.execPath,
         execArgv: app.isPackaged ? [] : ["--import", pathToFileURL(createRequire(join(cli, "package.json")).resolve("tsx")).href],
         env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", INFINITE_CANVAS_DESKTOP_HOST: "1" },
-        stdio: ["ignore", "inherit", "inherit", "ipc"],
+        stdio: ["ignore", "inherit", "pipe", "ipc"],
+    });
+    host.stderr?.on("data", (chunk) => {
+        const text = String(chunk);
+        diagnostics.push(text);
+        while (diagnostics.join("").length > 4000) diagnostics.shift();
+        process.stderr.write(text);
     });
     host.on("message", (message) => {
         if (stopping || !message) return;
@@ -417,7 +457,10 @@ void app.whenReady().then(async () => {
     });
     const hostExited = () => {
         host = undefined;
-        if (!stopping) dialog.showErrorBox("本地工作台已停止", startupError ?? "请检查工作区是否可用，然后重新启动。");
+        if (!stopping) {
+            const detail = startupError ?? (diagnostics.join("").trim().split(/\r?\n/).slice(-6).join("\n") || "请检查工作区是否可用，然后重新启动。");
+            dialog.showErrorBox("本地工作台已停止", detail);
+        }
         if (stopping || !window) app.quit();
     };
     host.once("exit", hostExited);
