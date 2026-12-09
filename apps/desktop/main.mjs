@@ -48,7 +48,10 @@ let weatherRetryAt = 0;
 let saveTimer;
 
 app.on("window-all-closed", () => app.quit());
-app.on("before-quit", () => { quitting = true; });
+app.on("before-quit", () => {
+    quitting = true;
+    if (window && !window.isDestroyed() && !window.isVisible()) window.show();
+});
 app.on("will-quit", (event) => {
     if (!host) return;
     event.preventDefault();
