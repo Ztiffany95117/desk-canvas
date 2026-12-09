@@ -28,12 +28,39 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
     const draftRef = useRef<Annotation | null>(null);
     /** 画笔按住 Shift 时用「上一次落笔点」作为起点，连续点击就能连成折线（PS 式两点画直线）。 */
     const penAnchor = useRef<Point | null>(null);
+    /** 文字批注直接画布内编辑：新建时 id 为空，双击已有文字时带上 id。 */
+    const [editing, setEditing] = useState<{ id: string | null; x: number; y: number; text: string } | null>(null);
+    const editorRef = useRef<HTMLTextAreaElement | null>(null);
+    const committing = useRef(false);
 
     useEffect(() => {
         void loadAnnotations(ctx, canvas.projectId).catch((error) => console.error("[workdesk] 读取批注失败", error));
         setZoom(canvas.getSnapshot().viewport.k);
         return canvas.subscribe(() => setZoom(canvas.getSnapshot().viewport.k));
     }, [canvas, ctx]);
+
+    useEffect(() => {
+        if (!editing) return;
+        const timer = setTimeout(() => { editorRef.current?.focus(); editorRef.current?.select(); }, 0);
+        return () => clearTimeout(timer);
+    }, [editing]);
+
+    const commitText = () => {
+        if (committing.current) return;
+        committing.current = true;
+        const current = editing;
+        setEditing(null);
+        setTimeout(() => { committing.current = false; }, 0);
+        if (!current) return;
+        const text = current.text.trim();
+        if (current.id) {
+            if (!text) removeAnnotation(current.id);
+            else updateAnnotation(current.id, { text });
+        } else if (text) {
+            addAnnotation({ ...newAnnotation("text", { x: current.x, y: current.y }), text, w: 0, h: 0 });
+        }
+        saveAnnotations(ctx);
+    };
 
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
@@ -75,13 +102,13 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
 
     const startDraw = (event: React.PointerEvent<SVGSVGElement>) => {
         if (event.button !== 0) return;
+        if (editing) { commitText(); return; }
         if (state.tool === "select") { setAnnotationState({ selectedId: null }); return; }
         event.preventDefault();
         event.stopPropagation();
         const start = world(event);
         if (state.tool === "text") {
-            const text = window.prompt("批注文字");
-            if (text?.trim()) { addAnnotation({ ...newAnnotation("text", start), text: text.trim(), w: 0, h: 0 }); saveAnnotations(ctx); }
+            setEditing({ id: null, x: start.x, y: start.y, text: "" });
             return;
         }
         if (state.tool === "pin") {
@@ -166,7 +193,17 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
         setDraft(base);
         track((moveEvent) => {
             const point = world(moveEvent);
-            const end = (base.type === "line" || base.type === "arrow") && moveEvent.shiftKey ? snapAngle(start, point) : point;
+            let end = point;
+            if (moveEvent.shiftKey) {
+                if (base.type === "line" || base.type === "arrow") {
+                    end = snapAngle(start, point);
+                } else if (base.type === "ellipse") {
+                    const dx = point.x - start.x;
+                    const dy = point.y - start.y;
+                    const size = Math.max(Math.abs(dx), Math.abs(dy));
+                    end = { x: start.x + (dx < 0 ? -size : size), y: start.y + (dy < 0 ? -size : size) };
+                }
+            }
             const next = { ...base, w: end.x - start.x, h: end.y - start.y };
             draftRef.current = next;
             setDraft(next);
@@ -194,29 +231,50 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
     };
 
     const editText = (item: Annotation) => {
-        const text = window.prompt("批注文字", item.text ?? "");
-        if (text === null) return;
-        if (!text.trim()) { removeAnnotation(item.id); return; }
-        updateAnnotation(item.id, { text: text.trim() });
-        saveAnnotations(ctx);
+        setEditing({ id: item.id, x: item.x, y: item.y - 18 / zoom, text: item.text ?? "" });
     };
 
     const k = zoom;
-    // 选中后给一个直观的删除按钮，避免用户找不到删除方式。
-    const removeBadge = (item: Annotation) => <g key={`${item.id}-remove`} style={{ pointerEvents: "auto", cursor: "pointer" }} onPointerDown={(event) => { event.stopPropagation(); removeAnnotation(item.id); saveAnnotations(ctx); }}>
-        <circle cx={item.x + item.w} cy={item.y - 16 / k} r={9 / k} fill="#ef4444" />
-        <text x={item.x + item.w} y={item.y - 16 / k} textAnchor="middle" dominantBaseline="central" fontSize={12 / k} fontWeight={700} fill="#fff">×</text>
-    </g>;
+    const textSize = (item: Annotation) => Math.max(12, item.width * 5) / k;
+    const textWidth = (item: Annotation) => Math.max(1, (item.text ?? "").length) * textSize(item) * 0.6;
+
+    const bounds = (item: Annotation) => {
+        if (item.type === "text") {
+            const size = textSize(item);
+            return { x: item.x, y: item.y - size, w: Math.max(textWidth(item), size), h: size * 1.3 };
+        }
+        if (item.type === "pin") {
+            const radius = 11 / k;
+            return { x: item.x - radius, y: item.y - radius, w: radius * 2, h: radius * 2 };
+        }
+        return { x: item.x, y: item.y, w: Math.max(item.w, 2 / k), h: Math.max(item.h, 2 / k) };
+    };
+
+    /** 选中后给一个直观的删除按钮，避免用户找不到删除方式。 */
+    const removeBadge = (item: Annotation) => {
+        const box = bounds(item);
+        return <g key={`${item.id}-remove`} style={{ pointerEvents: "auto", cursor: "pointer" }} onPointerDown={(event) => { event.stopPropagation(); removeAnnotation(item.id); saveAnnotations(ctx); }}>
+            <circle cx={box.x + box.w} cy={box.y - 10 / k} r={9 / k} fill="#ef4444" />
+            <text x={box.x + box.w} y={box.y - 10 / k} textAnchor="middle" dominantBaseline="central" fontSize={12 / k} fontWeight={700} fill="#fff">×</text>
+        </g>;
+    };
 
     const shape = (item: Annotation, selected: boolean) => {
-        const props = { onPointerDown: (event: React.PointerEvent<SVGElement>) => startMove(event, item), style: { pointerEvents: "auto" as const, cursor: state.tool === "select" ? "move" : "default" } };
+        const box = bounds(item);
+        const props = { onPointerDown: (event: React.PointerEvent<SVGElement>) => startMove(event, item), style: { pointerEvents: "auto" as const, cursor: state.tool === "select" ? "move" : "crosshair" } };
         const stroke = { stroke: item.color, strokeWidth: item.width, fill: "none", vectorEffect: "non-scaling-stroke" as const };
-        if (item.type === "line") return <line key={item.id} x1={item.x} y1={item.y} x2={item.x + item.w} y2={item.y + item.h} {...stroke} strokeWidth={Math.max(item.width, 14 / k)} {...props} />;
+        const hit = { stroke: "transparent", strokeWidth: 14, fill: "none", vectorEffect: "non-scaling-stroke" as const };
+        const outline = selected ? <rect x={box.x} y={box.y} width={box.w} height={box.h} stroke={item.color} strokeDasharray="4 3" fill="none" vectorEffect="non-scaling-stroke" /> : null;
+        if (item.type === "line") return <g key={item.id} {...props}>
+            <line x1={item.x} y1={item.y} x2={item.x + item.w} y2={item.y + item.h} {...hit} />
+            <line x1={item.x} y1={item.y} x2={item.x + item.w} y2={item.y + item.h} {...stroke} />
+            {outline}
+        </g>;
         if (item.type === "arrow") {
-            const angle = Math.atan2(item.h, item.w);
-            const head = Math.max(16, item.width * 4) / k;
             const tipX = item.x + item.w;
             const tipY = item.y + item.h;
+            const angle = Math.atan2(item.h, item.w);
+            const head = Math.max(item.width * 3.4, 10) / k;
             const dx = Math.cos(angle);
             const dy = Math.sin(angle);
             const notchX = tipX - dx * head * 0.8;
@@ -226,37 +284,59 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
             const rightX = tipX - Math.cos(angle + 0.42) * head;
             const rightY = tipY - Math.sin(angle + 0.42) * head;
             return <g key={item.id} {...props}>
-                <line x1={item.x} y1={item.y} x2={notchX} y2={notchY} {...stroke} strokeWidth={Math.max(item.width, 14 / k)} />
+                <line x1={item.x} y1={item.y} x2={tipX} y2={tipY} {...hit} />
+                <line x1={item.x} y1={item.y} x2={notchX} y2={notchY} {...stroke} />
                 <polygon points={`${tipX},${tipY} ${leftX},${leftY} ${notchX},${notchY} ${rightX},${rightY}`} fill={item.color} />
-                {selected ? <rect x={Math.min(item.x, tipX)} y={Math.min(item.y, tipY)} width={Math.abs(item.w)} height={Math.abs(item.h)} stroke={item.color} strokeDasharray="4 3" fill="none" vectorEffect="non-scaling-stroke" /> : null}
+                {outline}
             </g>;
         }
         if (item.type === "rect") return <g key={item.id} {...props}>
-            <rect x={item.x} y={item.y} width={item.w} height={item.h} {...stroke} fill={selected ? `${item.color}14` : "transparent"} />
-            {selected ? <rect x={item.x} y={item.y} width={item.w} height={item.h} stroke={item.color} strokeDasharray="4 3" fill="none" vectorEffect="non-scaling-stroke" /> : null}
+            <rect x={item.x} y={item.y} width={item.w} height={item.h} fill="transparent" />
+            <rect x={item.x} y={item.y} width={item.w} height={item.h} {...stroke} fill={selected ? `${item.color}14` : "none"} />
+            {outline}
         </g>;
-        if (item.type === "ellipse") return <ellipse key={item.id} cx={item.x + item.w / 2} cy={item.y + item.h / 2} rx={Math.abs(item.w / 2)} ry={Math.abs(item.h / 2)} {...stroke} {...props} fill={selected ? `${item.color}14` : "transparent"} />;
+        if (item.type === "ellipse") return <g key={item.id} {...props}>
+            <ellipse cx={item.x + item.w / 2} cy={item.y + item.h / 2} rx={Math.abs(item.w / 2)} ry={Math.abs(item.h / 2)} fill="transparent" />
+            <ellipse cx={item.x + item.w / 2} cy={item.y + item.h / 2} rx={Math.abs(item.w / 2)} ry={Math.abs(item.h / 2)} {...stroke} fill={selected ? `${item.color}14` : "none"} />
+            {outline}
+        </g>;
         if (item.type === "pin") return <g key={item.id} {...props}>
+            <circle cx={item.x} cy={item.y} r={14 / k} fill="transparent" />
             <circle cx={item.x} cy={item.y} r={11 / k} fill={item.color} />
             <text x={item.x} y={item.y} textAnchor="middle" dominantBaseline="central" fontSize={12 / k} fontWeight={700} fill="#fff" style={{ userSelect: "none" }}>{item.index ?? 1}</text>
+            {outline}
         </g>;
         if (item.type === "pen") {
             const points = item.points ?? [];
             const d = points.map((point, index) => `${index === 0 ? "M" : "L"} ${item.x + point.x} ${item.y + point.y}`).join(" ");
             const line = { strokeLinecap: "round" as const, strokeLinejoin: "round" as const, fill: "none", vectorEffect: "non-scaling-stroke" as const };
             return <g key={item.id} {...props}>
-                <path d={d} stroke="transparent" strokeWidth={Math.max(item.width, 16 / k)} {...line} />
+                <path d={d} stroke="transparent" strokeWidth={16} {...line} />
                 <path d={d} stroke={item.color} strokeWidth={item.width} {...line} />
-                {selected ? <rect x={item.x} y={item.y} width={item.w} height={item.h} stroke={item.color} strokeDasharray="4 3" fill="none" vectorEffect="non-scaling-stroke" /> : null}
+                {outline}
             </g>;
         }
-        return <text key={item.id} x={item.x} y={item.y} fill={item.color} fontSize={Math.max(12, item.width * 5) / k} fontWeight={600} style={{ pointerEvents: "auto", cursor: "move", userSelect: "none" }} onPointerDown={(event) => startMove(event, item)} onDoubleClick={() => editText(item)}>{item.text}</text>;
+        return <g key={item.id} {...props} onDoubleClick={() => editText(item)}>
+            <rect x={box.x} y={box.y} width={box.w} height={box.h} fill="transparent" />
+            <text x={item.x} y={item.y} fill={item.color} fontSize={textSize(item)} fontWeight={600} style={{ userSelect: "none" }}>{item.text}</text>
+            {outline}
+        </g>;
     };
 
     return <svg ref={svgRef} style={{ position: "absolute", overflow: "visible", left: -SPAN, top: -SPAN, width: SPAN * 2, height: SPAN * 2, pointerEvents: state.tool === "select" ? "none" : "auto", cursor: state.tool === "select" ? undefined : "crosshair" }} onPointerDown={startDraw}>
         <g transform={`translate(${SPAN}, ${SPAN})`}>
-            {state.items.map((item) => [shape(item, item.id === state.selectedId), item.id === state.selectedId ? removeBadge(item) : null])}
+            {state.items.filter((item) => item.id !== editing?.id).map((item) => [shape(item, item.id === state.selectedId), item.id === state.selectedId ? removeBadge(item) : null])}
             {draft ? shape(normalize(draft), false) : null}
+            {editing ? <foreignObject x={editing.x} y={editing.y} width={240 / k} height={72 / k} style={{ overflow: "visible" }}>
+                <textarea ref={editorRef} value={editing.text} placeholder="输入文字" onChange={(event) => setEditing((current) => current ? { ...current, text: event.target.value } : current)}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onBlur={commitText}
+                    onKeyDown={(event) => {
+                        if (event.key === "Escape") { event.preventDefault(); setEditing(null); return; }
+                        if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); commitText(); }
+                    }}
+                    style={{ width: "100%", height: "100%", resize: "none", outline: "none", borderRadius: 4 / k, border: `1px solid ${state.color}`, background: "rgba(15,15,18,0.86)", color: state.color, fontSize: 14 / k, lineHeight: 1.35, padding: 4 / k, fontFamily: "inherit" }} />
+            </foreignObject> : null}
         </g>
     </svg>;
 }
