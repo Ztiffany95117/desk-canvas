@@ -109,11 +109,12 @@ export const workdeskCss = `
 .wd-dir-list { display: flex; flex-direction: column; gap: 2px; padding: 0 2px 6px; }
 .wd-dir-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--foreground); cursor: pointer; font-size: 12px; text-align: left; }
 .wd-dir-row:hover { background: var(--accent); }
-.wd-folder-grid-view { display: grid; gap: 6px; padding: 2px 2px 8px; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); }
-.wd-tile { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; padding: 4px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--foreground); cursor: pointer; overflow: hidden; }
+.wd-folder-grid-view { display: grid; gap: 6px; padding: 2px 2px 8px; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); align-content: start; }
+.wd-tile { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; width: 100%; min-width: 0; padding: 4px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--foreground); cursor: pointer; overflow: hidden; }
 .wd-tile:hover { background: var(--accent); border-color: var(--border); }
-.wd-tile-thumb { width: 100%; height: 62px; object-fit: cover; border-radius: 6px; }
-.wd-tile-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.wd-tile-thumb { width: 100%; aspect-ratio: 4 / 3; height: auto; object-fit: cover; border-radius: 6px; }
+.wd-tile-icon { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 4 / 3; border-radius: 6px; background: var(--muted); color: var(--muted-foreground); }
+.wd-tile-name { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .wd-tile-size { font-size: 10px; color: var(--muted-foreground); }
 .wd-modal-host { position: fixed; inset: 0; z-index: 9999; pointer-events: none; }
 .wd-modal-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); pointer-events: auto; }

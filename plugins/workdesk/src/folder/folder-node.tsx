@@ -364,23 +364,30 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                     </span>)}
                 </div> : null}
                 <div className="wd-scroll">
-                    {kids?.status !== "ready" ? <FolderStatus state={kids ?? { status: "loading" }} onAuthorize={authorize} onRebind={rebind} onRetry={() => setRevision((value) => value + 1)} /> : empty ? <p className="wd-empty">这个文件夹还是空的。拖文件到卡片上就能存进去。</p> : <>
+                    {kids?.status !== "ready" ? <FolderStatus state={kids ?? { status: "loading" }} onAuthorize={authorize} onRebind={rebind} onRetry={() => setRevision((value) => value + 1)} /> : empty ? <p className="wd-empty">这个文件夹还是空的。拖文件到卡片上就能存进去。</p> : view === "grid" ? (
+                        <div className="wd-folder-grid-view">
+                            {folders.map((folder) => <button type="button" key={`dir-${folder.name}`} className="wd-tile" data-kind="folder" onClick={() => openFolder(folder)} title={folder.name}>
+                                <span className="wd-tile-icon"><FolderIcon size={20} /></span>
+                                <span className="wd-tile-name">{folder.name}</span>
+                                <span className="wd-tile-size">文件夹</span>
+                            </button>)}
+                            {entries.map((entry, index) => <button type="button" key={`${entry.name}-${index}`} className="wd-tile" onClick={() => openFile(entry.name)} title={entry.name}>
+                                {entry.kind === "image" && kids.urls.get(entry.name) ? <img src={kids.urls.get(entry.name)} alt="" className="wd-tile-thumb" loading="lazy" /> : <span className="wd-tile-icon"><KindIcon kind={entry.kind} /></span>}
+                                <span className="wd-tile-name">{entry.name}</span>
+                                <span className="wd-tile-size">{formatSize(entry.size)}</span>
+                            </button>)}
+                        </div>
+                    ) : <>
                         {!!folders.length && <div className="wd-dir-list">{folders.map((folder) => <button type="button" key={folder.name} className="wd-dir-row" onClick={() => openFolder(folder)} title="打开这个子文件夹">
                             <FolderIcon size={15} />
                             <span className="wd-row-name">{folder.name}</span>
                             <ChevronRight size={13} />
                         </button>)}</div>}
-                        {!!entries.length && (view === "grid"
-                            ? <div className="wd-folder-grid-view">{entries.map((entry, index) => <button type="button" key={`${entry.name}-${index}`} className="wd-tile" onClick={() => openFile(entry.name)} title={entry.name}>
-                                {entry.kind === "image" && kids.urls.get(entry.name) ? <img src={kids.urls.get(entry.name)} alt="" className="wd-tile-thumb" loading="lazy" /> : <KindIcon kind={entry.kind} />}
-                                <span className="wd-tile-name">{entry.name}</span>
-                                <span className="wd-tile-size">{formatSize(entry.size)}</span>
-                            </button>)}</div>
-                            : <div className="wd-rows">{entries.map((entry, index) => <button type="button" key={`${entry.name}-${index}`} className="wd-row" onClick={() => openFile(entry.name)}>
-                                <KindIcon kind={entry.kind} />
-                                <span className="wd-row-name" title={entry.name}>{entry.name}</span>
-                                <span className="wd-row-size">{formatSize(entry.size)}</span>
-                            </button>)}</div>)}
+                        {!!entries.length && <div className="wd-rows">{entries.map((entry, index) => <button type="button" key={`${entry.name}-${index}`} className="wd-row" onClick={() => openFile(entry.name)}>
+                            <KindIcon kind={entry.kind} />
+                            <span className="wd-row-name" title={entry.name}>{entry.name}</span>
+                            <span className="wd-row-size">{formatSize(entry.size)}</span>
+                        </button>)}</div>}
                     </>}
                 </div>
             </div>}
