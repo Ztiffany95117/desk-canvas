@@ -8,7 +8,14 @@ async function createFolderCard(ctx: PluginContext, canvas: PluginCanvas, positi
     const picker = directoryPicker();
     if (!picker) throw new Error("当前浏览器不支持文件夹卡片，请用 Chrome 打开");
 
-    const handle = await picker({ mode: "readwrite", id: "workdesk-folder" });
+    let handle: FileSystemDirectoryHandle;
+    try {
+        handle = await picker({ mode: "readwrite", id: "workdesk-folder" });
+    } catch (error) {
+        // 用户取消选择目录时不要冒到宿主，否则会提示「插件操作未完成」。
+        if ((error as DOMException | undefined)?.name === "AbortError") return;
+        throw error;
+    }
     if (!(await permission(handle, true, "readwrite"))) throw new Error("没有拿到文件夹的写入授权");
 
     const folderId = await registerFolder(handle);
