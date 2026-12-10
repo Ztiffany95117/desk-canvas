@@ -20,6 +20,8 @@ import { ActiveConnectionPath, ConnectionPath } from "@workbench/components/canv
 import { CanvasNodeContextMenu } from "@workbench/components/canvas/canvas-context-menu";
 import { CanvasNodeHoverToolbar, CanvasNodeInfoModal } from "@workbench/components/canvas/canvas-node-hover-toolbar";
 import { CanvasSelectionToolbar } from "@workbench/components/canvas/canvas-selection-toolbar";
+import { arrangeNodes } from "@workbench/lib/canvas/arrange-nodes";
+import { CanvasImageCompareDialog } from "@workbench/components/canvas/canvas-image-compare-dialog";
 import { InfiniteCanvas } from "@workbench/components/canvas/infinite-canvas";
 import { Minimap } from "@workbench/components/canvas/canvas-mini-map";
 import { CanvasNode } from "@workbench/components/canvas/canvas-node";
@@ -201,6 +203,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const [nodeCreatePosition, setNodeCreatePosition] = useState<Position | null>(null);
     const [assetPickerOpen, setAssetPickerOpen] = useState(false);
     const [toolbarNodeId, setToolbarNodeId] = useState<string | null>(null);
+    const [compareNodeIds, setCompareNodeIds] = useState<string[] | null>(null);
     const [imageSettingsOwner, setImageSettingsOwner] = useState<AbortSignal | null>(null);
     const nodeImageSettingsOpen = imageSettingsOwner !== null && !imageSettingsOwner.aborted;
     const [dialogPanel, setDialogPanel] = useState<OpenNodePanel | null>(null);
@@ -1253,6 +1256,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                 <CanvasNodeHoverToolbar
                     node={isNodeDragging || isNodeResizing || nodeImageSettingsOpen || Boolean(referencePickerNodeId) || expandedBatchNodeIds.has(toolbarNode?.id || "") ? null : toolbarNode}
                     viewport={viewport}
+                    canvasSize={size}
                     extraTools={toolbarNode ? buildNodeToolbarItems(toolbarNode) : undefined}
                     onKeep={keepNodeToolbar}
                     onLeave={hideNodeToolbar}
@@ -1264,8 +1268,20 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                         viewport={viewport}
                         size={size}
                         showToolbar={!isNodeDragging && !isNodeResizing}
+                        onCompare={(nodeIds) => setCompareNodeIds(nodeIds)}
+                        onArrange={(nodeIds) => {
+                            const ids = new Set(nodeIds);
+                            const items = arrangeNodes(session.getSnapshot().nodes.filter((node) => ids.has(node.id)));
+                            if (items.length >= 2) commitCanvas([{ type: "move_nodes", items }]);
+                        }}
                     />
                 ) : null}
+
+                <CanvasImageCompareDialog
+                    nodes={compareNodeIds ? compareNodeIds.map((id) => nodeById.get(id)).filter((node): node is CanvasNodeData => Boolean(node)) : []}
+                    open={Boolean(compareNodeIds)}
+                    onClose={() => setCompareNodeIds(null)}
+                />
 
                 {fullscreenNode && renderPluginPanel(fullscreenNode)}
                 <PluginPanels />

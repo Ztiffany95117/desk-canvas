@@ -1,8 +1,9 @@
-import { Group, Plus, Trash2, Ungroup } from "lucide-react";
+import { Group, LayoutGrid, Plus, Trash2, Ungroup } from "lucide-react";
 import type { PluginMenuItem } from "@infinite-canvas/plugin-sdk";
 import { canvasApply, canvasDeleteNodes, canvasGroupNodes, canvasUngroupNodes, menus, nodeDuplicate } from "@infinite-canvas/plugin-sdk/builtin";
 import { PluginError } from "@infinite-canvas/shared/plugins";
 import { builtinPlugin } from "@workbench/lib/plugins/registry";
+import { arrangeNodes } from "./arrange-nodes";
 import type { CanvasSession } from "./canvas-session";
 
 export function registerCanvasNodeMenus(session: CanvasSession) {
@@ -36,7 +37,16 @@ export function registerCanvasNodeMenus(session: CanvasSession) {
                         },
                     });
                 }
-                if (target.location === "canvas.selectionToolbar") return [...actions, ...items];
+                if (target.location === "canvas.selectionToolbar") {
+                    const arranged = arrangeNodes(canvas.getSnapshot().nodes.filter((node) => selected.has(node.id)));
+                    if (arranged.length >= 2) {
+                        actions.push({
+                            id: "builtin:arrange", type: "action", icon: <LayoutGrid className="size-4" />, title: "整理", tooltip: "按网格整理选中内容",
+                            run: () => ctx.commands.execute(canvasApply, { ops: [{ type: "move_nodes", items: arranged }] }, options),
+                        });
+                    }
+                    return [...actions, ...items];
+                }
                 return [...actions, {
                     id: "builtin:duplicate", type: "action", icon: <Plus />, title: "复制",
                     disabled: !ctx.commands.canExecute(nodeDuplicate, { nodeId: target.nodeId }, options),

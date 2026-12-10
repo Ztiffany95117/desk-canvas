@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
-import { ChevronDown, ChevronUp, Eye, EyeOff, FolderInput, Lock, LockOpen, MousePointer2, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Eye, EyeOff, FolderInput, GripVertical, Lock, LockOpen, MousePointer2, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { nanoid } from "nanoid";
 import type { PluginCanvasSideTab } from "@infinite-canvas/plugin-sdk";
@@ -13,6 +13,14 @@ import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { canvasThemes, type CanvasTheme } from "@workbench/lib/canvas-theme";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 
+type LayerDrag = {
+    id: string;
+    startY: number;
+    active: boolean;
+    overId: string | null;
+    after: boolean;
+};
+
 export function CanvasLayersTab({ ctx }: ComponentProps<PluginCanvasSideTab["Content"]>) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const canvas = useMemo(() => ctx.canvas(), [ctx]);
@@ -21,7 +29,68 @@ export function CanvasLayersTab({ ctx }: ComponentProps<PluginCanvasSideTab["Con
     const selectedNodeIds = snapshot.selection.nodeIds;
     const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
     const [menu, setMenu] = useState<{ layer: CanvasLayer; x: number; y: number } | null>(null);
+    const [drag, setDrag] = useState<LayerDrag | null>(null);
+    const layersRef = useRef(layers);
+    layersRef.current = layers;
+    const dragRef = useRef<LayerDrag | null>(null);
     const skipRenameRef = useRef(false);
+    const suppressClickRef = useRef(false);
+    const scrollRef = useRef<HTMLDivElement | null>(null);
+
+    const updateDrag = (next: LayerDrag | null) => {
+        dragRef.current = next;
+        setDrag(next);
+    };
+
+    // 拖动排序：按住行首的把手拖动，超过 4px 才算拖动，松手按视觉顺序换算成 move_layer 的数组下标。
+    useEffect(() => {
+        if (!drag) return;
+        const moveHandler = (event: PointerEvent) => {
+            const current = dragRef.current;
+            if (!current) return;
+            if (!current.active && Math.abs(event.clientY - current.startY) < 4) return;
+            const container = scrollRef.current;
+            if (container) {
+                const rect = container.getBoundingClientRect();
+                if (event.clientY < rect.top + 28) container.scrollTop -= 12;
+                else if (event.clientY > rect.bottom - 28) container.scrollTop += 12;
+            }
+            const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-layer-row]");
+            const overId = row?.dataset.layerRow ?? null;
+            const rect = row?.getBoundingClientRect();
+            updateDrag({ ...current, active: true, overId, after: overId && rect ? event.clientY > rect.top + rect.height / 2 : false });
+        };
+        const finish = (cancel: boolean) => {
+            const current = dragRef.current;
+            updateDrag(null);
+            if (!current?.active) return;
+            suppressClickRef.current = true;
+            if (cancel || !current.overId || current.overId === current.id) return;
+            const ordered = [...layersRef.current].reverse().map((layer) => layer.id);
+            const order = ordered.filter((id) => id !== current.id);
+            const overIndex = order.indexOf(current.overId);
+            if (overIndex < 0) return;
+            order.splice(overIndex + (current.after ? 1 : 0), 0, current.id);
+            const arrayIndex = ordered.length - 1 - order.indexOf(current.id);
+            if (arrayIndex === layersRef.current.findIndex((layer) => layer.id === current.id)) return;
+            run([{ type: "move_layer", id: current.id, index: arrayIndex }]);
+        };
+        const up = () => finish(false);
+        const cancel = () => finish(true);
+        const key = (event: KeyboardEvent) => {
+            if (event.key === "Escape") finish(true);
+        };
+        window.addEventListener("pointermove", moveHandler);
+        window.addEventListener("pointerup", up);
+        window.addEventListener("pointercancel", cancel);
+        window.addEventListener("keydown", key);
+        return () => {
+            window.removeEventListener("pointermove", moveHandler);
+            window.removeEventListener("pointerup", up);
+            window.removeEventListener("pointercancel", cancel);
+            window.removeEventListener("keydown", key);
+        };
+    }, [drag?.id]);
 
     const counts = useMemo(() => {
         const value = new Map<string, number>();
@@ -99,15 +168,33 @@ export function CanvasLayersTab({ ctx }: ComponentProps<PluginCanvasSideTab["Con
             <span className="min-w-0 truncate text-xs font-medium opacity-60">图层</span>
             <span className="shrink-0 text-xs opacity-35">{layers.length}</span>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
             {rows.map(({ layer, index }, rowIndex) => {
                 const isEditing = editing?.id === layer.id;
                 const count = counts.get(layer.id) ?? 0;
-                return <div key={layer.id} onClick={() => selectLayer(layer)} onContextMenu={(event) => {
+                const dropTarget = Boolean(drag?.active && drag.overId === layer.id);
+                const dragging = Boolean(drag?.active && drag.id === layer.id);
+                return <div key={layer.id} data-layer-row={layer.id} data-drop={dropTarget ? (drag?.after ? "after" : "before") : undefined} onClick={() => {
+                    if (suppressClickRef.current) { suppressClickRef.current = false; return; }
+                    selectLayer(layer);
+                }} onContextMenu={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
                     setMenu({ layer, x: event.clientX, y: event.clientY });
-                }} className="group flex cursor-default items-center gap-1 rounded-lg py-1 pl-1 pr-1.5 transition hover:bg-black/5 dark:hover:bg-white/5" style={layer.id === activeLayerId ? { background: theme.toolbar.activeBg } : undefined}>
+                }} className="group flex cursor-default items-center gap-1 rounded-lg py-1 pl-1 pr-1.5 transition hover:bg-black/5 dark:hover:bg-white/5" style={{
+                    ...(layer.id === activeLayerId ? { background: theme.toolbar.activeBg } : undefined),
+                    ...(dropTarget ? { boxShadow: drag?.after ? `inset 0 -2px 0 ${theme.toolbar.activeText}` : `inset 0 2px 0 ${theme.toolbar.activeText}` } : undefined),
+                    ...(dragging ? { opacity: 0.45 } : undefined),
+                }}>
+                    <button type="button" aria-label="拖动排序图层" title="拖动排序图层" onPointerDown={(event) => {
+                        if (event.button !== 0) return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        event.currentTarget.setPointerCapture(event.pointerId);
+                        updateDrag({ id: layer.id, startY: event.clientY, active: false, overId: null, after: false });
+                    }} className="grid size-5 shrink-0 cursor-grab place-items-center rounded-md opacity-35 transition hover:bg-black/10 hover:opacity-100 active:cursor-grabbing dark:hover:bg-white/10">
+                        <GripVertical className="size-3.5" />
+                    </button>
                     <button type="button" className="min-w-0 flex-1 rounded-md px-1.5 py-1 text-left" title="双击重命名" onDoubleClick={() => setEditing({ id: layer.id, name: layer.name })}>
                         {isEditing ? <input autoFocus value={editing.name} onChange={(event) => setEditing({ id: layer.id, name: event.target.value })} onBlur={() => rename(layer)} onKeyDown={(event) => {
                             if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }

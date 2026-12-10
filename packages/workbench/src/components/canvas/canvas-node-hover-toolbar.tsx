@@ -1,5 +1,5 @@
 import { assetKindLabels } from "@workbench/constant/labels";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CanvasDialog } from "./canvas-dialog";
 import { CanvasSegments } from "./canvas-segments";
 import { Ellipsis } from "lucide-react";
@@ -18,23 +18,37 @@ import { IMAGE_TOOLBAR_PREFERENCES_KEY, isImageToolbarToolVisible, type ImageToo
 type CanvasNodeHoverToolbarProps = {
     node: CanvasNodeData | null;
     viewport: ViewportTransform;
+    canvasSize?: { width: number; height: number };
     onKeep: (nodeId: string) => void;
     onLeave: () => void;
     extraTools?: CanvasNodeToolbarItem[];
 };
 
-export function CanvasNodeHoverToolbar({ node, viewport, onKeep, onLeave, extraTools = [] }: CanvasNodeHoverToolbarProps) {
+export function CanvasNodeHoverToolbar({ node, viewport, canvasSize, onKeep, onLeave, extraTools = [] }: CanvasNodeHoverToolbarProps) {
     const [preferences, setPreferences] = useState<ImageToolbarPreferences>(() => {
         const stored = window.localStorage.getItem(IMAGE_TOOLBAR_PREFERENCES_KEY);
         return stored ? JSON.parse(stored) : { visibility: {}, showLabels: false };
     });
     const [draftPreferences, setDraftPreferences] = useState(preferences);
     const [imageToolSettingsOpen, setImageToolSettingsOpen] = useState(false);
+    const [naturalWidth, setNaturalWidth] = useState(300);
+    const toolbarRef = useRef<HTMLDivElement>(null);
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
 
     useEffect(() => {
         setImageToolSettingsOpen(false);
     }, [node?.id]);
+
+    // 工具条内容变化时重新量宽，缩放时按真实宽度夹取位置，避免内容溢出边框。
+    useLayoutEffect(() => {
+        const element = toolbarRef.current;
+        if (!element) return;
+        const update = () => setNaturalWidth(element.offsetWidth);
+        update();
+        const observer = new ResizeObserver(update);
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, [node?.id, imageToolSettingsOpen, preferences.showLabels]);
 
     if (!node) return null;
 
@@ -43,9 +57,14 @@ export function CanvasNodeHoverToolbar({ node, viewport, onKeep, onLeave, extraT
     const top = viewport.y + node.position.y * viewport.k - 14;
     const isImage = node.type === CanvasNodeType.Image;
     const hasImage = isImage && readNodeResource(node, "render")?.kind === "image";
-    // 窄节点（文件夹卡片、文件节点）放不下带文字的工具条，改成纯图标并夹在节点宽度内。
     const screenWidth = node.width * viewport.k;
-    const compact = screenWidth < 320;
+    // 拉远画布时工具条跟着缩小，最低 0.55，保证宽度不超出节点也仍然可读。
+    const scale = Math.min(1, Math.max(0.55, screenWidth / Math.max(naturalWidth, 1)));
+    const compact = screenWidth < 320 || scale < 0.8;
+    const half = Math.max(naturalWidth * scale, 80) / 2;
+    const boundsWidth = canvasSize?.width ?? window.innerWidth;
+    const clampedLeft = boundsWidth > half * 2 + 16 ? Math.min(Math.max(left, half + 8), boundsWidth - half - 8) : boundsWidth / 2;
+    const clampedTop = Math.max(top, 48 * scale + 8);
 
     function openImageToolSettings() {
         onKeep(activeNode.id);
@@ -76,9 +95,19 @@ export function CanvasNodeHoverToolbar({ node, viewport, onKeep, onLeave, extraT
     return (
         <>
             <div
-                className="absolute z-[70] flex h-12 -translate-x-1/2 -translate-y-full items-center overflow-visible rounded-[18px] border text-[15px] shadow-lg"
+                ref={toolbarRef}
+                className="absolute z-[70] flex h-12 items-center overflow-visible rounded-[18px] border text-[15px] shadow-lg"
                 data-node-toolbar={node.id}
-                style={{ left, top, maxWidth: Math.max(screenWidth, 180), background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
+                data-toolbar-scale={scale.toFixed(2)}
+                style={{
+                    left: clampedLeft,
+                    top: clampedTop,
+                    transform: `translate(-50%, -100%) scale(${scale})`,
+                    transformOrigin: "bottom center",
+                    background: theme.toolbar.panel,
+                    borderColor: theme.toolbar.border,
+                    color: theme.node.text,
+                }}
                 onMouseEnter={() => onKeep(node.id)}
                 onMouseLeave={() => {
                     if (!imageToolSettingsOpen) onLeave();

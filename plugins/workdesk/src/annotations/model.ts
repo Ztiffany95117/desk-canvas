@@ -82,16 +82,32 @@ export async function loadAnnotations(ctx: PluginContext, projectId: string) {
     setAnnotationState({ projectId, items: stored?.value?.items ?? [], selectedId: null, status: "idle" });
 }
 
-let pending: ReturnType<typeof setTimeout> | null = null;
+let saving = false;
+let dirty = false;
+let savedItems: Annotation[] | null = null;
 
+// 串行写入：改动立即入队，正在写的请求结束后再补写一次，避免防抖带来的可见延迟。
 export function saveAnnotations(ctx: PluginContext) {
-    if (pending) clearTimeout(pending);
+    if (saving) {
+        dirty = true;
+        return;
+    }
+    const items = state.items;
+    if (savedItems === items) return;
+    saving = true;
     setAnnotationState({ status: "saving" });
-    pending = setTimeout(() => {
-        pending = null;
-        const items = state.items;
-        void ctx.projectData.save(DOMAIN, { items }, [], []).then(() => {
-            if (state.items === items) setAnnotationState({ status: "saved" });
-        }, (error) => console.error("[workdesk] 保存批注失败", error));
-    }, 400);
+    void ctx.projectData.save(DOMAIN, { items }, [], []).then(() => {
+        savedItems = items;
+        saving = false;
+        if (dirty) {
+            dirty = false;
+            saveAnnotations(ctx);
+            return;
+        }
+        if (state.items === items) setAnnotationState({ status: "saved" });
+    }, (error) => {
+        saving = false;
+        dirty = false;
+        console.error("[workdesk] 保存批注失败", error);
+    });
 }

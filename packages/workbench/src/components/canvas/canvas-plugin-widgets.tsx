@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo } from "react";
+import { memo, useCallback, useMemo, useRef } from "react";
 import { canvasWidgets } from "@infinite-canvas/plugin-sdk/builtin";
 import type { CanvasSession, CanvasTheme, CanvasWidgetRect, PluginCanvasWidget, PluginContext } from "@infinite-canvas/plugin-sdk";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
@@ -32,7 +32,7 @@ const WidgetFrame = memo(function WidgetFrame({ id, title, icon, rect, theme, ct
     Content: PluginCanvasWidget["Content"];
     callbacks: WidgetCallbacks;
 }) {
-    return <section className="pointer-events-auto absolute flex flex-col overflow-hidden rounded-xl border shadow-2xl"
+    return <section data-widget-id={id} className="pointer-events-auto absolute flex flex-col overflow-hidden rounded-xl border shadow-2xl data-[snapped=true]:ring-1 data-[snapped=true]:ring-primary"
         style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
         <header className="flex cursor-move select-none items-center gap-2 border-b px-3 py-2 text-[12px] font-medium" style={{ borderColor: theme.toolbar.border }}
             onPointerDown={(event) => callbacks.onMove(id, rect, event)}
@@ -60,6 +60,8 @@ export const CanvasPluginWidgets = memo(function CanvasPluginWidgets({ session }
     const binding = useMemo(() => ({ ...canvasBinding(session), kind: "view" as const, viewId: `canvas-widgets:${session.projectId}` }), [session]);
     const items = useMemo<WidgetItem[]>(() => getPluginContributions(canvasWidgets, binding), [binding, revision]);
 
+    const containerRef = useRef<HTMLDivElement>(null);
+
     const patch = useCallback((id: string, next: { rect?: CanvasWidgetRect; hidden?: boolean }) => {
         patchWidgetState(session.projectId, id, next);
     }, [session.projectId]);
@@ -69,16 +71,32 @@ export const CanvasPluginWidgets = memo(function CanvasPluginWidgets({ session }
         event.stopPropagation();
         const start = { x: event.clientX, y: event.clientY };
         const origin = { ...rect };
+        const bounds = containerRef.current;
+        const width = bounds?.clientWidth ?? 0;
+        const height = bounds?.clientHeight ?? 0;
+        const element = bounds?.querySelector<HTMLElement>(`[data-widget-id="${CSS.escape(id)}"]`) ?? null;
         const move = (moveEvent: PointerEvent) => {
             const dx = moveEvent.clientX - start.x;
             const dy = moveEvent.clientY - start.y;
             if (mode === "move") {
-                patch(id, { rect: { ...origin, x: Math.max(-origin.width + 80, origin.x + dx), y: Math.max(0, origin.y + dy) } });
+                const maxX = Math.max(width - origin.width, 0);
+                const maxY = Math.max(height - origin.height, 0);
+                let x = Math.min(Math.max(origin.x + dx, 0), maxX);
+                let y = Math.min(Math.max(origin.y + dy, 0), maxY);
+                // 距四条边 12px 内吸附到边上，拖动时描边提示。
+                let snapped = false;
+                if (x <= 12) { x = 0; snapped = true; }
+                else if (maxX - x <= 12) { x = maxX; snapped = true; }
+                if (y <= 12) { y = 0; snapped = true; }
+                else if (maxY - y <= 12) { y = maxY; snapped = true; }
+                if (element) element.dataset.snapped = snapped ? "true" : "false";
+                patch(id, { rect: { ...origin, x, y } });
                 return;
             }
-            patch(id, { rect: { ...origin, width: Math.max(180, origin.width + dx), height: Math.max(140, origin.height + dy) } });
+            patch(id, { rect: { ...origin, width: Math.min(Math.max(180, origin.width + dx), Math.max(width - origin.x, 180)), height: Math.min(Math.max(140, origin.height + dy), Math.max(height - origin.y, 140)) } });
         };
         const up = () => {
+            if (element?.dataset.snapped) delete element.dataset.snapped;
             window.removeEventListener("pointermove", move);
             window.removeEventListener("pointerup", up);
         };
@@ -96,10 +114,19 @@ export const CanvasPluginWidgets = memo(function CanvasPluginWidgets({ session }
     if (items.length === 0) return null;
     const hidden = items.filter(({ entry }) => stored[entry.id]?.hidden);
 
-    return <div className="pointer-events-none absolute inset-0 z-[60]">
+    return <div ref={containerRef} className="pointer-events-none absolute inset-0 z-[60]">
         {items.map(({ ctx, item, entry }) => {
             const state = stored[entry.id];
             if (state?.hidden) return null;
+            if (item.dock === "bottom") {
+                return <section key={entry.id} data-widget-id={entry.id} data-widget-dock="bottom"
+                    className="pointer-events-auto absolute bottom-[76px] left-1/2 w-[min(720px,calc(100%-40px))] -translate-x-1/2 overflow-hidden rounded-xl border px-3 py-2 shadow-xl"
+                    style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
+                    <PluginBoundary pluginId={ctx.id} contributionId={`builtin:canvas-widgets/${entry.id}`} callbackName="Content" resetKey={`${ctx.id}:${entry.id}`}>
+                        <item.Content ctx={ctx} />
+                    </PluginBoundary>
+                </section>;
+            }
             return <WidgetFrame key={entry.id} id={entry.id} title={item.title} icon={item.icon} rect={state?.rect ?? item.defaultRect}
                 theme={theme} ctx={ctx} Content={item.Content} callbacks={callbacks} />;
         })}

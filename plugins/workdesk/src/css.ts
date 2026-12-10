@@ -1,6 +1,6 @@
 // 插件自带样式：插件代码里的 Tailwind class 不在宿主扫描范围内，统一用 wd- 前缀写在这里。
 export const workdeskCss = `
-.wd { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 8px; font-size: 13px; color: var(--foreground); }
+.wd { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; gap: 8px; overflow-x: hidden; font-size: 13px; color: var(--foreground); }
 .wd-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .wd-grow { flex: 1 1 auto; min-width: 0; }
 .wd-search { flex: 1 1 110px; min-width: 90px; }
@@ -10,8 +10,9 @@ export const workdeskCss = `
 .wd-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .wd-dim { color: var(--muted-foreground); font-size: 12px; white-space: nowrap; }
 .wd-actions { display: flex; align-items: center; gap: 2px; }
-.wd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 4px; padding: 0 6px 8px; }
-.wd-card { display: flex; flex-direction: column; gap: 3px; padding: 3px; border-radius: 8px; border: 1px solid transparent; cursor: grab; user-select: none; }
+.wd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 4px; padding: 0 6px 8px; min-width: 0; }
+.wd-grid > * { min-width: 0; }
+.wd-card { display: flex; flex-direction: column; gap: 3px; padding: 3px; border-radius: 8px; border: 1px solid transparent; cursor: grab; user-select: none; min-width: 0; }
 .wd-card:hover { background: var(--accent); border-color: var(--border); }
 .wd-thumb { width: 100%; aspect-ratio: 1; border-radius: 6px; object-fit: cover; background: var(--muted); display: flex; align-items: center; justify-content: center; color: var(--muted-foreground); }
 .wd-thumb-wrap { position: relative; }
@@ -57,10 +58,16 @@ export const workdeskCss = `
 .wd-range { flex: 1 1 90px; min-width: 70px; height: 16px; accent-color: var(--primary); background: transparent; cursor: pointer; }
 .wd-swatch { width: 18px; height: 18px; border-radius: 999px; border: 2px solid transparent; cursor: pointer; padding: 0; }
 .wd-swatch[data-active="true"] { border-color: var(--foreground); }
-.wd-anno-list { display: flex; flex-direction: column; gap: 2px; overflow: auto; min-height: 0; flex: 1 1 auto; }
-.wd-anno-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
-.wd-anno-row:hover { background: var(--accent); }
-.wd-anno-row[data-active="true"] { background: var(--accent); }
+.wd-anno-dock { display: flex; flex-direction: column; gap: 4px; }
+.wd-anno-row { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.wd-anno-tools { display: flex; align-items: center; gap: 2px; }
+.wd-anno-tools .wd-tool { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 7px; }
+.wd-anno-colors { display: flex; align-items: center; gap: 5px; }
+.wd-anno-colors .wd-swatch { width: 15px; height: 15px; border-width: 1px; }
+.wd-anno-sep { width: 1px; height: 16px; flex: 0 0 auto; background: currentColor; opacity: 0.12; }
+.wd-anno-value { min-width: 16px; text-align: right; }
+.wd-anno-dock .wd-range { flex: 0 1 160px; }
+.wd-anno-dock .wd-tool:disabled { opacity: 0.4; cursor: not-allowed; }
 .wd-dot { width: 8px; height: 8px; border-radius: 999px; flex: 0 0 auto; }
 .wd-btn { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 7px; border: 1px solid var(--border); background: transparent; color: var(--foreground); font-size: 12px; cursor: pointer; }
 .wd-btn:hover { background: var(--accent); }

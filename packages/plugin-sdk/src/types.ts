@@ -720,6 +720,8 @@ export type PluginCanvasWidget = {
     defaultRect: CanvasWidgetRect;
     minWidth?: number;
     minHeight?: number;
+    /** 设为 "bottom" 时固定在画布底部工具条上方，不显示标题栏、不可拖动或缩放。 */
+    dock?: "bottom";
     Content: ComponentType<{ ctx: PluginContext }>;
 };
 

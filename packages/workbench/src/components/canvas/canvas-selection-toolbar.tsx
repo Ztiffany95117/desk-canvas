@@ -1,27 +1,30 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Puzzle } from "lucide-react";
+import { Images, LayoutGrid, Puzzle } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@infinite-canvas/plugin-sdk/ui/tooltip";
 import type { PluginMenuItem } from "@infinite-canvas/plugin-sdk";
 
 import { nodeBounds } from "@infinite-canvas/shared/canvas/ops/groups";
 import { usePluginMenu } from "@workbench/hooks/use-plugin-menu";
-import type { CanvasNodeData } from "@infinite-canvas/shared/canvas/schema/canvas";
+import { CanvasNodeType, type CanvasNodeData } from "@infinite-canvas/shared/canvas/schema/canvas";
 import type { ViewportTransform } from "@workbench/types/canvas";
 
 const SELECTION_PAD = 14;
 
-export function CanvasSelectionToolbar({ nodes, viewport, size, showToolbar }: { nodes: CanvasNodeData[]; viewport: ViewportTransform; size: { width: number; height: number }; showToolbar: boolean }) {
+export function CanvasSelectionToolbar({ nodes, viewport, size, showToolbar, onCompare, onArrange }: { nodes: CanvasNodeData[]; viewport: ViewportTransform; size: { width: number; height: number }; showToolbar: boolean; onCompare?: (nodeIds: string[]) => void; onArrange?: (nodeIds: string[]) => void }) {
     const { items, theme, execute, renderItemContent } = usePluginMenu({ location: "canvas.selectionToolbar", nodeIds: nodes.map((node) => node.id) }, []);
     const toolbar = useRef<HTMLDivElement>(null);
     const [toolbarWidth, setToolbarWidth] = useState(0);
-    const showActions = showToolbar && (items.length > 0);
+    const imageIds = nodes.filter((node) => node.type === CanvasNodeType.Image).map((node) => node.id);
+    const showCompare = Boolean(onCompare) && imageIds.length >= 2;
+    const showArrange = Boolean(onArrange) && nodes.length >= 2;
+    const showActions = showToolbar && (items.length > 0 || showCompare || showArrange);
 
     // 量出工具条真实宽度：它随插件菜单项数量变化，硬编码会导致贴边时被裁掉。
     useLayoutEffect(() => {
         if (!showActions) return;
         const width = toolbar.current?.offsetWidth ?? 0;
         setToolbarWidth((current) => current === width ? current : width);
-    }, [items, showActions]);
+    }, [items, showActions, showCompare, showArrange]);
 
     if (nodes.length < 2) return null;
 
@@ -63,7 +66,7 @@ export function CanvasSelectionToolbar({ nodes, viewport, size, showToolbar }: {
                     onMouseDown={(event) => event.stopPropagation()}
                     onPointerDown={(event) => event.stopPropagation()}
                 >
-                    <TooltipProvider delayDuration={200} skipDelayDuration={0}>{items.map((item) => item.type === "separator"
+                    <TooltipProvider delayDuration={200} skipDelayDuration={0}>{showArrange ? <SelectionAction item={{ id: "builtin:arrange", type: "action", title: "整理", tooltip: "按网格整理选中的内容", icon: <LayoutGrid className="size-4" />, run: () => undefined }} onClick={() => onArrange?.(nodes.map((node) => node.id))} /> : null}{showCompare ? <SelectionAction item={{ id: "builtin:compare", type: "action", title: "对比", tooltip: "对比选中的图片", icon: <Images className="size-4" />, run: () => undefined }} onClick={() => onCompare?.(imageIds)} /> : null}{items.map((item) => item.type === "separator"
                         ? <div key={item.id} role="separator" className="mx-1 h-5 border-l" style={{ borderColor: theme.toolbar.border }} />
                         : item.type === "content" ? <div key={item.id} className="inline-flex min-w-0 items-center" data-canvas-content={item.id}>{renderItemContent(item)}</div>
                         : <SelectionAction key={item.id} item={item} onClick={() => execute(item)} />)}</TooltipProvider>
