@@ -5,7 +5,8 @@ export type ShelfKind = "image" | "video" | "audio" | "text" | "pdf" | "file";
 export type ShelfFolder = {
     id: string;
     name: string;
-    engine: "fsa" | "session";
+    engine: "fsa" | "session" | "path";
+    path?: string;
     collapsed?: boolean;
     addedAt: number;
 };
@@ -16,7 +17,9 @@ export type ShelfEntry = {
     kind: ShelfKind;
     size: number;
     modified: number;
-    file: File;
+    file?: File;
+    path?: string;
+    url?: string;
 };
 
 export type FolderStatus = "loading" | "ready" | "auth" | "missing" | "error";

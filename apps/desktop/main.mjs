@@ -1,13 +1,23 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, shell } from "electron";
 import { fork } from "node:child_process";
 import { createServer } from "node:net";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 const asset = (name) => fileURLToPath(new URL(name, import.meta.url));
+
+// 让渲染进程能用 ic-folder://local/<encoded path> 直接显示与打开本机文件，跳过目录授权。
+protocol.registerSchemesAsPrivileged([{ scheme: "ic-folder", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true } }]);
+
+const MIME_BY_EXT = {
+    ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif", ".bmp": "image/bmp", ".svg": "image/svg+xml",
+    ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mkv": "video/x-matroska",
+    ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".m4a": "audio/mp4", ".flac": "audio/flac",
+    ".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown", ".json": "application/json",
+};
 const WIDGETS = [
     { id: "time", label: "时间" },
     { id: "date", label: "日期" },
@@ -16,7 +26,7 @@ const WIDGETS = [
     { id: "shelf", label: "置物架" },
     { id: "canvas", label: "当前画布" },
 ];
-const CITIES = [
+const BUILTIN_CITIES = [
     { name: "上海", latitude: 31.2304, longitude: 121.4737 },
     { name: "北京", latitude: 39.9042, longitude: 116.4074 },
     { name: "广州", latitude: 23.1291, longitude: 113.2644 },
@@ -28,6 +38,7 @@ const CITIES = [
     { name: "南京", latitude: 32.0603, longitude: 118.7969 },
     { name: "重庆", latitude: 29.563, longitude: 106.5516 },
 ];
+const MAX_CITIES = 20;
 const ISLAND_HEIGHT = 64;
 const FEED_INTERVAL = 20_000;
 const WEATHER_INTERVAL = 10 * 60_000;
@@ -61,6 +72,7 @@ let weather;
 let weatherAt = 0;
 let weatherRetryAt = 0;
 let saveTimer;
+let animationToken = 0;
 
 const primary = app.requestSingleInstanceLock();
 if (!primary) {
@@ -97,14 +109,100 @@ async function loadState() {
     try {
         const saved = JSON.parse(await readFile(stateFile(), "utf8"));
         const widgets = Array.isArray(saved?.widgets) ? saved.widgets.filter((id) => WIDGETS.some((item) => item.id === id)) : [];
+        const cities = normalizeCities(saved?.cities);
         state = {
             bounds: saved?.bounds ?? null,
             widgets: widgets.length ? [...new Set(widgets)] : ["time", "weather"],
-            city: CITIES.some((item) => item.name === saved?.city) ? saved.city : "上海",
+            city: cities.some((item) => item.name === saved?.city) ? saved.city : "上海",
+            cities,
         };
     } catch {
         // 首次启动或文件损坏时使用默认值。
     }
+}
+
+/** 只保留合法的自定义城市：内置城市始终存在，名称去重，最多 20 个。 */
+function normalizeCities(value) {
+    const result = BUILTIN_CITIES.map((city) => ({ ...city }));
+    if (!Array.isArray(value)) return result;
+    const seen = new Set(result.map((city) => city.name));
+    for (const item of value) {
+        if (result.length >= MAX_CITIES) break;
+        const name = typeof item?.name === "string" ? item.name.trim().slice(0, 40) : "";
+        const latitude = Number(item?.latitude);
+        const longitude = Number(item?.longitude);
+        if (!name || seen.has(name) || !Number.isFinite(latitude) || !Number.isFinite(longitude)) continue;
+        if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) continue;
+        seen.add(name);
+        result.push({ name, latitude, longitude });
+    }
+    return result;
+}
+
+function cityByName(name) {
+    return state.cities.find((city) => city.name === name) ?? state.cities[0];
+}
+
+async function geocodeCity(query) {
+    const name = String(query ?? "").trim().slice(0, 40);
+    if (!name) throw new Error("请输入城市名");
+    const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=1&language=zh&format=json`;
+    const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error(`天气服务返回 ${response.status}`);
+    const result = (await response.json())?.results?.[0];
+    if (!result) throw new Error("没有找到这个城市");
+    return { name: result.name, latitude: result.latitude, longitude: result.longitude, admin1: result.admin1 ?? "" };
+}
+
+function folderPath(value) {
+    const target = String(value ?? "");
+    if (!target || target.includes("\0") || !isAbsolute(target)) throw new Error("无效的文件夹路径");
+    return resolve(target);
+}
+
+function fileKind(name) {
+    const mime = MIME_BY_EXT[extname(name).toLowerCase()] ?? "";
+    if (mime.startsWith("image/")) return "image";
+    if (mime.startsWith("video/")) return "video";
+    if (mime.startsWith("audio/")) return "audio";
+    return "other";
+}
+
+function folderUrl(target) {
+    return `ic-folder://local/${encodeURIComponent(target)}`;
+}
+
+async function listFolder(value) {
+    const dir = folderPath(value);
+    const entries = await readdir(dir, { withFileTypes: true });
+    const rows = [];
+    for (const entry of entries.slice(0, 500)) {
+        if (entry.name.startsWith(".")) continue;
+        const full = join(dir, entry.name);
+        try {
+            const info = await stat(full);
+            if (info.isDirectory()) {
+                rows.push({ name: entry.name, kind: "folder", path: full, modified: info.mtimeMs });
+            } else if (info.isFile()) {
+                rows.push({
+                    name: entry.name, kind: fileKind(entry.name), path: full, size: info.size, modified: info.mtimeMs,
+                    mimeType: MIME_BY_EXT[extname(entry.name).toLowerCase()] ?? "application/octet-stream",
+                    url: folderUrl(full),
+                });
+            }
+        } catch {
+            // 单个条目读取失败时跳过。
+        }
+    }
+    return rows;
+}
+
+async function readFolderFile(value) {
+    const target = folderPath(value);
+    const info = await stat(target);
+    if (!info.isFile()) throw new Error("只能读取文件");
+    if (info.size > 256 * 1024 * 1024) throw new Error("文件太大");
+    return { name: target.split(/[\\/]/).pop() ?? "file", mimeType: MIME_BY_EXT[extname(target).toLowerCase()] ?? "application/octet-stream", data: await readFile(target) };
 }
 
 function writeState() {
@@ -136,7 +234,7 @@ function openWorkbench(url) {
         title: "无限画布",
         ...(bounds ?? { width: 1280, height: 840 }),
         show: false,
-        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, preload: asset("workbench-preload.cjs") },
     });
     const contents = window.webContents;
     const local = (candidate) => URL.canParse(candidate) && new URL(candidate).origin === origin;
@@ -175,8 +273,59 @@ function openWorkbench(url) {
 function collapseToIsland() {
     if (!window || window.isDestroyed()) return;
     saveBounds();
-    window.hide();
-    showIsland();
+    const token = ++animationToken;
+    if (!window.isVisible()) {
+        window.hide();
+        showIsland();
+        return;
+    }
+    window.setOpacity(1);
+    void tweenOpacity(window, 1, 0, 120, token).then(() => {
+        if (!window || window.isDestroyed() || token !== animationToken) return;
+        window.hide();
+        window.setOpacity(1);
+        showIsland();
+    });
+}
+
+const easeOutCubic = (value) => 1 - (1 - value) ** 3;
+
+function tween(duration, apply, token) {
+    return new Promise((resolve) => {
+        const started = Date.now();
+        const timer = setInterval(() => {
+            if (token !== animationToken) {
+                clearInterval(timer);
+                resolve();
+                return;
+            }
+            const progress = Math.min(1, (Date.now() - started) / duration);
+            apply(easeOutCubic(progress));
+            if (progress >= 1) {
+                clearInterval(timer);
+                resolve();
+            }
+        }, 16);
+    });
+}
+
+function tweenOpacity(win, from, to, duration, token) {
+    return tween(duration, (value) => {
+        if (win.isDestroyed()) return;
+        win.setOpacity(from + (to - from) * value);
+    }, token);
+}
+
+function tweenBounds(win, from, to, duration, token) {
+    return tween(duration, (value) => {
+        if (win.isDestroyed()) return;
+        win.setBounds({
+            x: Math.round(from.x + (to.x - from.x) * value),
+            y: Math.round(from.y + (to.y - from.y) * value),
+            width: Math.round(from.width + (to.width - from.width) * value),
+            height: Math.round(from.height + (to.height - from.height) * value),
+        });
+    }, token);
 }
 
 function displayForIsland() {
@@ -227,22 +376,35 @@ function createIsland() {
 function showIsland() {
     if (!island) createIsland();
     placeIsland();
+    const token = ++animationToken;
+    const target = island.getBounds();
+    const start = { ...target, x: target.x + Math.round((target.width - 24) / 2), width: 24 };
+    island.setOpacity(0);
+    island.setBounds(start);
     void refreshFeed();
     startFeed();
-    island?.showInactive();
+    island.showInactive();
+    void tweenBounds(island, start, target, 220, token);
+    void tweenOpacity(island, 0, 1, 180, token);
 }
 
 function hideIsland() {
     stopFeed();
-    if (island && !island.isDestroyed()) island.hide();
+    animationToken += 1;
+    if (!island || island.isDestroyed()) return;
+    island.hide();
+    island.setOpacity(1);
 }
 
 function expandFromIsland() {
     hideIsland();
     if (!window || window.isDestroyed()) return;
     if (window.isMinimized()) window.restore();
+    const token = ++animationToken;
+    window.setOpacity(0);
     window.show();
     window.focus();
+    void tweenOpacity(window, 0, 1, 180, token);
 }
 
 function showIslandMenu() {
@@ -253,7 +415,7 @@ function showIslandMenu() {
         { label: "编辑灵动岛…", click: () => { openSettings(); } },
         {
             label: "天气城市",
-            submenu: CITIES.map((city) => ({
+            submenu: state.cities.map((city) => ({
                 label: city.name, type: "radio", checked: state.city === city.name,
                 click: () => {
                     state.city = city.name;
@@ -318,7 +480,7 @@ async function ensureWeather() {
     const now = Date.now();
     if (weather && now - weatherAt < WEATHER_INTERVAL) return weather;
     if (now < weatherRetryAt) return weather;
-    const city = CITIES.find((item) => item.name === state.city) ?? CITIES[0];
+    const city = cityByName(state.city);
     try {
         const response = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${city.latitude}&longitude=${city.longitude}&current=temperature_2m,weather_code&timezone=auto`, { signal: AbortSignal.timeout(8000) });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -394,14 +556,31 @@ function stopFeed() {
 }
 
 function registerIpc() {
-    ipcMain.handle("settings:get", () => ({ widgets: state.widgets, city: state.city, catalog: WIDGETS, cities: CITIES.map((city) => city.name) }));
+    ipcMain.handle("settings:get", () => ({ widgets: state.widgets, city: state.city, catalog: WIDGETS, cities: state.cities }));
+    ipcMain.handle("settings:geocode", (_event, name) => geocodeCity(name));
+    ipcMain.handle("folder:pick", async (event) => {
+        if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
+        const result = await dialog.showOpenDialog(window, { properties: ["openDirectory"], title: "选择文件夹" });
+        const picked = result.canceled ? undefined : result.filePaths[0];
+        return picked ? { path: picked, name: picked.split(/[\\/]/).pop() ?? picked } : null;
+    });
+    ipcMain.handle("folder:list", (event, value) => {
+        if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
+        return listFolder(value);
+    });
+    ipcMain.handle("folder:read", (event, value) => {
+        if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
+        return readFolderFile(value);
+    });
     ipcMain.on("island:expand", () => { expandFromIsland(); });
     ipcMain.on("island:resize", (_event, width) => { if (Number.isFinite(width)) placeIsland(width); });
     ipcMain.handle("settings:save", (_event, config) => {
         const widgets = Array.isArray(config?.widgets) ? config.widgets.filter((id) => WIDGETS.some((item) => item.id === id)) : [];
         state.widgets = widgets.length ? [...new Set(widgets)] : ["time"];
-        if (CITIES.some((city) => city.name === config?.city) && state.city !== config.city) {
-            state.city = config.city;
+        state.cities = normalizeCities(config?.cities);
+        const city = state.cities.some((item) => item.name === config?.city) ? config.city : "上海";
+        if (state.city !== city) {
+            state.city = city;
             weatherAt = 0;
         }
         writeState();
@@ -414,6 +593,16 @@ function registerIpc() {
 
 void app.whenReady().then(async () => {
     if (!primary) return;
+    protocol.handle("ic-folder", async (request) => {
+        try {
+            const target = decodeURIComponent(new URL(request.url).pathname.replace(/^\//, ""));
+            const info = await stat(target);
+            if (!info.isFile()) return new Response("Not found", { status: 404 });
+            return net.fetch(pathToFileURL(target).toString());
+        } catch {
+            return new Response("Not found", { status: 404 });
+        }
+    });
     await loadState();
     registerIpc();
     Menu.setApplicationMenu(null);

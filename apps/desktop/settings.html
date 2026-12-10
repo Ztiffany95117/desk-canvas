@@ -13,10 +13,15 @@
     </header>
     <main>
         <ul id="list" class="list"></ul>
-        <label class="field">
+        <div class="field">
             <span>天气城市</span>
+            <div class="city-add">
+                <input id="city-input" type="text" maxlength="40" placeholder="输入城市名，例如 东京" autocomplete="off">
+                <button id="city-add" type="button" class="ghost">添加</button>
+            </div>
             <select id="city"></select>
-        </label>
+            <p id="city-hint" class="hint"></p>
+        </div>
     </main>
     <footer>
         <button id="cancel" type="button" class="ghost">取消</button>

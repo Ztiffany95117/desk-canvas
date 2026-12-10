@@ -1,7 +1,7 @@
 import type { PluginStorage } from "@infinite-canvas/plugin-sdk";
 import { loadHandle, permission, readFolders, saveHandle, writeFolders, type ShelfFolder } from "../shelf/model";
 
-export type FolderMeta = { folderId: string; name: string; mode: "read" | "readwrite" };
+export type FolderMeta = { folderId: string; name: string; mode: "read" | "readwrite"; path?: string };
 
 export const FOLDER_NODE = "workdesk:folder";
 export const FILE_NODE = "workdesk:file";
@@ -11,6 +11,8 @@ export function folderMeta(metadata: Record<string, unknown> | undefined): Folde
     if (!metadata) return null;
     const folderId = metadata.folderId;
     const name = metadata.name;
+    const path = typeof metadata.path === "string" && metadata.path ? metadata.path : undefined;
+    if (path) return { folderId: typeof folderId === "string" ? folderId : "", name: typeof name === "string" ? name : "文件夹", mode: "read", path };
     if (typeof folderId !== "string" || !folderId || typeof name !== "string") return null;
     return { folderId, name, mode: metadata.mode === "readwrite" ? "readwrite" : "read" };
 }

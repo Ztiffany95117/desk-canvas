@@ -100,10 +100,43 @@ main {
 
 .field {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
     margin-top: 18px;
+}
+
+.city-add {
+    display: flex;
+    gap: 8px;
+}
+
+.city-add input {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 10px;
+    color: var(--text);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    outline: none;
+    font-family: inherit;
+    font-size: 13px;
+}
+
+.city-add input:focus {
+    border-color: var(--accent);
+}
+
+.hint {
+    margin: 0;
+    min-height: 16px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.hint[data-error="true"] {
+    color: #f87171;
 }
 
 select {

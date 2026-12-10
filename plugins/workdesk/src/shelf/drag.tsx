@@ -46,9 +46,22 @@ export function useShelfDrag() {
             }
             const target = document.elementFromPoint(event.clientX, event.clientY);
             if (!target) return;
-            const transfer = new DataTransfer();
-            transfer.items.add(payload.entry.file);
-            target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, clientX: event.clientX, clientY: event.clientY, dataTransfer: transfer }));
+            const { clientX, clientY } = event;
+            const entry = payload.entry;
+            void (async () => {
+                let file = entry.file;
+                if (!file && entry.url) {
+                    try {
+                        file = new File([await (await fetch(entry.url)).blob()], entry.name);
+                    } catch {
+                        return;
+                    }
+                }
+                if (!file) return;
+                const transfer = new DataTransfer();
+                transfer.items.add(file);
+                target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, clientX, clientY, dataTransfer: transfer }));
+            })();
         };
         window.addEventListener("pointermove", move, true);
         window.addEventListener("pointerup", finish, true);

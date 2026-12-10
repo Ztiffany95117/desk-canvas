@@ -8,6 +8,7 @@ import { directoryPicker, dropHandle, entriesOf, formatSize, listChildren, listT
 import { registerFolder, rememberFolder, resolveHandle, writeFiles } from "../folder/model";
 import { SHELF_DROP_EVENT } from "../file/intake";
 import { useShelfDrag } from "./drag";
+import { listPath, pickFolderPath, hasFolderBridge } from "../file/path-source";
 
 type Slot = { folder: ShelfFolder; status: FolderStatus; entries: ShelfEntry[]; folders: ShelfSubfolder[]; message?: string; all?: ShelfEntry[] };
 
@@ -48,6 +49,8 @@ function Thumbnail({ entry }: { entry: ShelfEntry }) {
     const [url, setUrl] = useState<string>();
     useEffect(() => {
         if (entry.kind !== "image") return;
+        if (entry.url) { setUrl(entry.url); return; }
+        if (!entry.file) return;
         const next = URL.createObjectURL(entry.file);
         setUrl(next);
         return () => URL.revokeObjectURL(next);
@@ -57,7 +60,8 @@ function Thumbnail({ entry }: { entry: ShelfEntry }) {
 }
 
 function preview(entry: ShelfEntry) {
-    window.open(URL.createObjectURL(entry.file), "_blank", "noopener");
+    const url = entry.url ?? (entry.file ? URL.createObjectURL(entry.file) : null);
+    if (url) window.open(url, "_blank", "noopener");
 }
 
 type StartDrag = (event: React.PointerEvent, entry: ShelfEntry) => void;
@@ -139,11 +143,34 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
 
     useEffect(() => { slotsRef.current = slots; }, [slots]);
 
-    const persist = useCallback((next: Slot[]) => writeFolders(ctx.storage, next.filter((slot) => slot.folder.engine === "fsa").map((slot) => slot.folder)), [ctx]);
+    const persist = useCallback((next: Slot[]) => writeFolders(ctx.storage, next.filter((slot) => slot.folder.engine !== "session").map((slot) => slot.folder)), [ctx]);
 
     const patch = useCallback((id: string, change: Partial<Slot>) => setSlots((current) => current.map((slot) => slot.folder.id === id ? { ...slot, ...change } : slot)), []);
 
     const load = useCallback(async (folder: ShelfFolder, request = false) => {
+        if (folder.engine === "path") {
+            if (!folder.path) { patch(folder.id, { status: "missing", entries: [], folders: [] }); return; }
+            patch(folder.id, { status: "loading", message: undefined });
+            try {
+                const rows = await listPath(folder.path);
+                patch(folder.id, {
+                    status: "ready",
+                    entries: rows.filter((row) => row.kind !== "folder").map((row) => ({
+                        key: row.path,
+                        name: row.name,
+                        kind: (row.kind === "other" ? "file" : row.kind) as ShelfKind,
+                        size: row.size ?? 0,
+                        modified: row.modified ?? 0,
+                        path: row.path,
+                        url: row.url,
+                    })),
+                    folders: [],
+                });
+            } catch (error) {
+                patch(folder.id, { status: "error", entries: [], folders: [], message: error instanceof Error ? error.message : String(error) });
+            }
+            return;
+        }
         if (folder.engine !== "fsa") return;
         patch(folder.id, { status: "loading", message: undefined });
         try {
@@ -162,7 +189,7 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
         void (async () => {
             const folders = await readFolders(ctx.storage);
             if (closed) return;
-            setSlots(folders.map((folder) => ({ folder, status: folder.engine === "fsa" ? "loading" : "ready", entries: [], folders: [] })));
+            setSlots(folders.map((folder) => ({ folder, status: folder.engine === "session" ? "ready" : "loading", entries: [], folders: [] })));
             setLoading(false);
             for (const folder of folders) {
                 if (closed) return;
@@ -173,6 +200,16 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
     }, [ctx, load]);
 
     const add = async () => {
+        if (hasFolderBridge()) {
+            const picked = await pickFolderPath();
+            if (!picked) return;
+            const folder: ShelfFolder = { id: crypto.randomUUID(), name: picked.name, engine: "path", path: picked.path, addedAt: Date.now() };
+            const next = [...slotsRef.current, { folder, status: "loading" as FolderStatus, entries: [], folders: [] }];
+            setSlots(next);
+            await persist(next);
+            await load(folder);
+            return;
+        }
         const picker = directoryPicker();
         if (!picker) { input.current?.click(); return; }
         try {
@@ -254,6 +291,7 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
     const files = slots.reduce((total, slot) => total + slot.entries.length, 0);
 
     const showAll = async (slot: Slot) => {
+        if (slot.folder.engine === "path") return;
         if (slot.all) { patch(slot.folder.id, { all: undefined }); return; }
         const handle = await loadHandle(slot.folder.id);
         if (!handle) return;
@@ -294,7 +332,7 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
                 </div>
                 {!folder.collapsed && status === "loading" && <p className="wd-empty"><LoaderCircle size={14} /> 正在读取…</p>}
                 {!folder.collapsed && status === "auth" && <div className="wd-notice"><span>浏览器需要你重新允许访问这个文件夹。</span><Button size="xs" variant="outline" onClick={() => void load(folder, true)}>允许访问</Button></div>}
-                {!folder.collapsed && status === "missing" && <div className="wd-notice"><span>这个文件夹的访问记录已丢失，请重新添加。</span><Button size="xs" variant="outline" onClick={() => void remove(folder.id)}>移除</Button></div>}
+                {!folder.collapsed && status === "missing" && <div className="wd-notice"><span>{folder.engine === "path" ? "这个路径读不到，可能已被移动或没有权限。" : "这个文件夹的访问记录已丢失，请重新添加。"}</span><Button size="xs" variant="outline" onClick={() => void remove(folder.id)}>移除</Button></div>}
                 {!folder.collapsed && status === "error" && <div className="wd-notice"><span>读取失败：{message}</span><Button size="xs" variant="outline" onClick={() => void load(folder, true)}>重试</Button></div>}
                 {!folder.collapsed && status === "ready" && !all && folders.map((child) => <DirNode key={child.path} name={child.name} path={`${folder.name}/${child.name}`} handle={child.handle} depth={0} keyword={search.trim().toLowerCase()} filter={filter} sort={sort} mode={mode} onStart={start} onStartFolder={startFolder} />)}
                 {!folder.collapsed && status === "ready" && !entries.length && !all && !folders.length && <p className="wd-empty">这里没有文件，也没有子文件夹</p>}

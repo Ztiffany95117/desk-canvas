@@ -91,7 +91,10 @@ function render() {
         }
     }
     updateClock();
-    requestAnimationFrame(() => window.island.resize(Math.ceil(islandEl.getBoundingClientRect().width) + 8));
+    requestAnimationFrame(() => {
+        document.body.dataset.ready = "true";
+        window.island.resize(Math.ceil(islandEl.getBoundingClientRect().width) + 8);
+    });
 }
 
 islandEl.addEventListener("click", () => window.island.expand());

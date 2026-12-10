@@ -7,6 +7,9 @@ contextBridge.exposeInMainWorld("settings", {
     save(config) {
         return ipcRenderer.invoke("settings:save", config);
     },
+    geocode(name) {
+        return ipcRenderer.invoke("settings:geocode", name);
+    },
     close() {
         return ipcRenderer.invoke("settings:close");
     },

@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AudioLines, ChevronRight, File as FileIcon, FileText, Folder as FolderIcon, FolderOpen, FolderOutput, LayoutGrid, List, Maximize2, Minimize2, RotateCw, ShieldCheck, Upload, Video } from "lucide-react";
 import type { CanvasNodeContext, CanvasNodeDefinition } from "@infinite-canvas/plugin-sdk";
 import { directoryPicker, formatSize, kindOf, listChildren, listPreview, permission, type ShelfKind } from "../shelf/model";
+import { listPath, pathFileUrl, hasFolderBridge } from "../file/path-source";
 import { FOLDER_NODE, FOLDER_SIZE, copyFolderInto, findFolderId, folderMeta, registerFolder, rememberFolder, resolveHandle, writeFiles, type FolderMeta } from "./model";
 
-type Entry = { name: string; kind: ShelfKind; size: number };
+type Entry = { name: string; kind: ShelfKind; size: number; path?: string };
 type LoadStatus = "loading" | "ready" | "auth" | "missing" | "error";
 type PreviewState = { status: LoadStatus; message?: string; count: number; previews: string[] };
-type KidsState = { status: LoadStatus; message?: string; folders: { name: string; handle: FileSystemDirectoryHandle }[]; entries: Entry[]; urls: Map<string, string> };
+type StackItem = { name: string; handle?: FileSystemDirectoryHandle; path?: string };
+type KidsState = { status: LoadStatus; message?: string; folders: { name: string; handle?: FileSystemDirectoryHandle; path?: string }[]; entries: Entry[]; urls: Map<string, string> };
 
 // 收起态只读 9 张缩略图，不为了统计整目录去 getFile；展开后才有完整列表。
 function usePreview(meta: FolderMeta) {
@@ -22,6 +24,22 @@ function usePreview(meta: FolderMeta) {
 
     const load = useCallback(async (request: boolean) => {
         const token = ++generation.current;
+        if (meta.path) {
+            setState((current) => ({ ...current, status: "loading" }));
+            try {
+                const rows = await listPath(meta.path);
+                if (token !== generation.current) return;
+                const files = rows.filter((entry) => entry.kind !== "folder");
+                const previews = files.filter((entry) => entry.kind === "image" && entry.url).slice(0, 9).map((entry) => entry.url!);
+                revoke();
+                setState({ status: "ready", count: files.length, previews });
+            } catch (error) {
+                if (token !== generation.current) return;
+                revoke();
+                setState({ status: "error", message: error instanceof Error ? error.message : String(error), count: 0, previews: [] });
+            }
+            return;
+        }
         if (!meta.folderId) {
             if (token === generation.current) setState({ status: "missing", count: 0, previews: [] });
             return;
@@ -46,7 +64,7 @@ function usePreview(meta: FolderMeta) {
             revoke();
             setState({ status: "error", message: error instanceof Error ? error.message : String(error), count: 0, previews: [] });
         }
-    }, [meta.folderId, meta.mode, revoke]);
+    }, [meta.folderId, meta.mode, meta.path, revoke]);
 
     useEffect(() => {
         void load(false);
@@ -98,7 +116,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     const [open, setOpen] = useState(() => ctx.node.metadata?.expanded === true || ctx.node.width > FOLDER_SIZE.width + 1);
     const [view, setView] = useState<"grid" | "list">(ctx.node.metadata?.view === "list" ? "list" : "grid");
     const [revision, setRevision] = useState(0);
-    const [stack, setStack] = useState<{ name: string; handle: FileSystemDirectoryHandle }[]>([]);
+    const [stack, setStack] = useState<StackItem[]>([]);
     const [kids, setKids] = useState<KidsState | null>(null);
     const kidsUrls = useRef<Map<string, string>>(new Map());
     const kidsToken = useRef(0);
@@ -152,6 +170,36 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         setNavigating(true);
         void (async () => {
             setKids((old) => old ?? { status: "loading", folders: [], entries: [], urls: new Map() });
+            if (meta.path) {
+                const dir = stack.length ? stack[stack.length - 1].path ?? meta.path : meta.path;
+                try {
+                    const rows = await listPath(dir);
+                    if (!alive || token !== kidsToken.current) return;
+                    const urls = new Map<string, string>();
+                    for (const entry of rows) if (entry.url) urls.set(entry.name, entry.url);
+                    revokeKids();
+                    kidsUrls.current = urls;
+                    setKids({
+                        status: "ready",
+                        folders: rows.filter((entry) => entry.kind === "folder").map((entry) => ({ name: entry.name, path: entry.path })),
+                        entries: rows.filter((entry) => entry.kind !== "folder").map((entry) => ({
+                            name: entry.name,
+                            kind: (entry.kind === "other" ? "file" : entry.kind) as ShelfKind,
+                            size: entry.size ?? 0,
+                            path: entry.path,
+                        })),
+                        urls,
+                    });
+                    setNavigating(false);
+                    setPage((value) => value + 1);
+                } catch (error) {
+                    if (!alive || token !== kidsToken.current) return;
+                    setKids({ status: "error", message: error instanceof Error ? error.message : String(error), folders: [], entries: [], urls: new Map() });
+                    setNavigating(false);
+                    setPage((value) => value + 1);
+                }
+                return;
+            }
             const resolved = await resolveHandle(meta.folderId, meta.mode, false);
             if (!alive || token !== kidsToken.current) return;
             if (!resolved.ok) {
@@ -167,7 +215,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                 if (!alive || token !== kidsToken.current) return;
                 const urls = new Map<string, string>();
                 for (const file of children.files) {
-                    if (file.kind !== "image" || urls.size >= 24) continue;
+                    if (file.kind !== "image" || !file.file || urls.size >= 24) continue;
                     urls.set(file.name, URL.createObjectURL(file.file));
                 }
                 revokeKids();
@@ -188,16 +236,20 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
             }
         })();
         return () => { alive = false; };
-    }, [open, meta?.folderId, meta?.mode, current, revision, revokeKids]);
+    }, [open, meta?.folderId, meta?.mode, meta?.path, current, stack, revision, revokeKids]);
 
     const authorize = async () => {
-        if (!meta) return;
+        if (!meta || meta.path) return;
         const resolved = await resolveHandle(meta.folderId, meta.mode, true);
         if (resolved.ok) setRevision((value) => value + 1);
     };
 
     // 句柄失效后就地重选目录，保留卡片位置；同一目录复用已有 folderId。
     const rebind = async () => {
+        if (meta?.path) {
+            ctx.updateMetadata({ lastError: "链接文件夹为只读，请删除卡片后重新添加" });
+            return;
+        }
         const pick = directoryPicker();
         if (!pick) {
             ctx.updateMetadata({ lastError: "当前浏览器不支持选择本机文件夹，请使用 Chrome" });
@@ -218,8 +270,8 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
 
     // 写盘入口：卡片上的图标选择文件、以及拖入（OS 文件或画布节点）都走这里。
     const store = async (files: File[]) => {
-        if (!meta || meta.mode !== "readwrite") {
-            ctx.updateMetadata({ lastError: "这个文件夹是只读的，需要在置物架里以读写方式添加" });
+        if (!meta || meta.path || meta.mode !== "readwrite") {
+            ctx.updateMetadata({ lastError: meta?.path ? "链接文件夹是只读的" : "这个文件夹是只读的，需要在置物架里以读写方式添加" });
             return;
         }
         if (!files.length) return;
@@ -268,6 +320,10 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     // 导出：选一个本机目录，在里面新建同名文件夹，再把卡片目录的内容（含子目录）复制进去。
     const exportTo = async () => {
         if (!meta || exporting) return;
+        if (meta.path) {
+            ctx.updateMetadata({ lastError: "链接文件夹暂不支持导出" });
+            return;
+        }
         const pick = directoryPicker();
         if (!pick) {
             ctx.updateMetadata({ lastError: "当前浏览器不支持选择本机文件夹，请使用 Chrome" });
@@ -292,6 +348,14 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     };
 
     const openFile = (name: string) => {
+        if (meta?.path) {
+            const entry = kids?.entries.find((item) => item.name === name);
+            const url = entry?.path ? pathFileUrl(entry.path) : kidsUrls.current.get(name);
+            if (!url) return;
+            const win = window.open(url, "_blank");
+            if (win) win.opener = null;
+            return;
+        }
         const handle = current ?? root.current;
         if (!handle) return;
         void handle.getFileHandle(name).then(async (fileHandle) => {
@@ -310,7 +374,14 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     };
 
     // 进入子文件夹：保留当前列表，等新列表到达后整体替换并由 key 触发滑动动画。
-    const openFolder = (folder: { name: string; handle: FileSystemDirectoryHandle }) => {
+    const openFolder = (folder: { name: string; handle?: FileSystemDirectoryHandle; path?: string }) => {
+        if (meta?.path) {
+            if (!folder.path) return;
+            setBack(false);
+            setStack([...stack, { name: folder.name, path: folder.path }]);
+            return;
+        }
+        if (!folder.handle) return;
         const base = stack.length ? stack : root.current ? [{ name: meta?.name || "文件夹", handle: root.current }] : [];
         setBack(false);
         setStack([...base, { name: folder.name, handle: folder.handle }]);
@@ -342,7 +413,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         data-receive={receive ? "true" : "false"}
         onDoubleClick={(event) => { event.stopPropagation(); toggleOpen(); }}
         onDragOver={(event) => {
-            if (meta?.mode !== "readwrite") return;
+            if (meta?.path || meta?.mode !== "readwrite") return;
             event.preventDefault();
             event.stopPropagation();
             setDragging(true);
@@ -360,8 +431,8 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                 event.target.value = "";
                 void store(files);
             }} />
-            <button type="button" className="wd-icon-btn" title="放入文件" aria-label="放入文件" disabled={busy || meta?.mode !== "readwrite"} onClick={(event) => { event.stopPropagation(); input.current?.click(); }}><Upload size={13} /></button>
-            <button type="button" className="wd-icon-btn" title="导出到文件夹" aria-label="导出到文件夹" disabled={exporting || !meta} onClick={(event) => { event.stopPropagation(); void exportTo(); }}><FolderOutput size={13} /></button>
+            <button type="button" className="wd-icon-btn" title="放入文件" aria-label="放入文件" disabled={busy || Boolean(meta?.path) || meta?.mode !== "readwrite"} onClick={(event) => { event.stopPropagation(); input.current?.click(); }}><Upload size={13} /></button>
+            <button type="button" className="wd-icon-btn" title="导出到文件夹" aria-label="导出到文件夹" disabled={exporting || !meta || Boolean(meta?.path)} onClick={(event) => { event.stopPropagation(); void exportTo(); }}><FolderOutput size={13} /></button>
             <button type="button" className="wd-icon-btn" title={open ? "收起文件夹" : "展开文件夹"} aria-label={open ? "收起文件夹" : "展开文件夹"} onClick={(event) => { event.stopPropagation(); toggleOpen(); }}>{open ? <Minimize2 size={13} /> : <Maximize2 size={13} />}</button>
             {open ? <button type="button" className="wd-icon-btn" title="切换网格/详情" aria-label="切换网格/详情" onClick={(event) => { event.stopPropagation(); toggleView(); }}>{view === "grid" ? <List size={13} /> : <LayoutGrid size={13} />}</button> : null}
         </div>
