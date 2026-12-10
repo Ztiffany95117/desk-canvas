@@ -8,7 +8,7 @@ import { directoryPicker, dropHandle, entriesOf, formatSize, listChildren, listT
 import { registerFolder, rememberFolder, resolveHandle, writeFiles } from "../folder/model";
 import { SHELF_DROP_EVENT } from "../file/intake";
 import { useShelfDrag } from "./drag";
-import { listPath, hasFolderBridge, writePathFiles } from "../file/path-source";
+import { hasFolderBridge, listPath, writePathFiles, type PathEntry } from "../file/path-source";
 
 type Slot = { folder: ShelfFolder; status: FolderStatus; entries: ShelfEntry[]; folders: ShelfSubfolder[]; message?: string; all?: ShelfEntry[] };
 
@@ -100,22 +100,42 @@ function shape(entries: readonly ShelfEntry[], keyword: string, filter: ShelfKin
         .sort(COMPARATORS[sort]);
 }
 
+// 链接文件夹的路径行转成置物架条目；句柄文件夹直接给 ShelfEntry。
+function pathFiles(rows: readonly PathEntry[]): ShelfEntry[] {
+    return rows.filter((row) => row.kind !== "folder").map((row) => ({
+        key: row.path,
+        name: row.name,
+        kind: (row.kind === "other" ? "file" : row.kind) as ShelfKind,
+        size: row.size ?? 0,
+        modified: row.modified ?? 0,
+        path: row.path,
+        url: row.url,
+    }));
+}
+
+function pathFolders(rows: readonly PathEntry[]): ShelfSubfolder[] {
+    return rows.filter((row) => row.kind === "folder").map((row) => ({ name: row.name, path: row.path, osPath: row.path }));
+}
+
 // 子文件夹按需展开：点一下才读目录内容，避免一次递归扫全盘。
-function DirNode({ name, path, handle, depth, keyword, filter, sort, mode, onStart, onStartFolder }: { name: string; path: string; handle: FileSystemDirectoryHandle; depth: number; keyword: string; filter: ShelfKind | "all"; sort: (typeof SORTS)[number]["value"]; mode: "grid" | "list"; onStart: StartDrag; onStartFolder: StartFolderDrag }) {
+function DirNode({ name, path, handle, osPath, depth, keyword, filter, sort, mode, onStart, onStartFolder }: { name: string; path: string; handle?: FileSystemDirectoryHandle; osPath?: string; depth: number; keyword: string; filter: ShelfKind | "all"; sort: (typeof SORTS)[number]["value"]; mode: "grid" | "list"; onStart: StartDrag; onStartFolder: StartFolderDrag }) {
     const [open, setOpen] = useState(false);
     const [kids, setKids] = useState<{ folders: ShelfSubfolder[]; files: ShelfEntry[] }>();
     const [busy, setBusy] = useState(false);
     useEffect(() => {
-        if (!open || kids || busy) return;
+        if (!open || kids || busy || (!handle && !osPath)) return;
         setBusy(true);
-        void listChildren(handle)
+        const reading = osPath
+            ? listPath(osPath).then((rows) => ({ folders: pathFolders(rows), files: pathFiles(rows) }))
+            : listChildren(handle!);
+        void reading
             .then((next) => setKids({ folders: next.folders, files: next.files }))
             .catch(() => setKids({ folders: [], files: [] }))
             .finally(() => setBusy(false));
-    }, [busy, handle, kids, open]);
+    }, [busy, handle, kids, open, osPath]);
     const files = kids ? shape(kids.files, keyword, filter, sort) : [];
     return <div className="wd-dir">
-        <button type="button" className="wd-dir-head" onClick={() => setOpen((value) => !value)} onPointerDown={(event) => onStartFolder(event, name, async () => handle)} title={`拖到画布生成文件夹卡片 · ${path}`}>
+        <button type="button" className="wd-dir-head" onClick={() => setOpen((value) => !value)} onPointerDown={(event) => onStartFolder(event, name, async () => handle ?? null, osPath)} title={`拖到画布生成文件夹卡片 · ${path}`}>
             {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
             <FolderIcon size={13} />
             <span className="wd-name" title={path}>{name}</span>
@@ -123,7 +143,7 @@ function DirNode({ name, path, handle, depth, keyword, filter, sort, mode, onSta
         </button>
         {open ? <div className="wd-dir-body">
             {!kids && busy ? <p className="wd-empty">正在读取…</p> : null}
-            {kids && depth < 3 ? kids.folders.map((folder) => <DirNode key={folder.path} name={folder.name} path={`${path}/${folder.name}`} handle={folder.handle} depth={depth + 1} keyword={keyword} filter={filter} sort={sort} mode={mode} onStart={onStart} onStartFolder={onStartFolder} />) : null}
+            {kids && depth < 3 ? kids.folders.map((folder) => <DirNode key={folder.path} name={folder.name} path={`${path}/${folder.name}`} handle={folder.handle} osPath={folder.osPath} depth={depth + 1} keyword={keyword} filter={filter} sort={sort} mode={mode} onStart={onStart} onStartFolder={onStartFolder} />) : null}
             {kids && !files.length && !kids.folders.length ? <p className="wd-empty">空文件夹</p> : null}
             {!!files.length && <FileList entries={files} mode={mode} onStart={onStart} />}
         </div> : null}
@@ -156,19 +176,7 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
             patch(folder.id, { status: "loading", message: undefined });
             try {
                 const rows = await listPath(folder.path);
-                patch(folder.id, {
-                    status: "ready",
-                    entries: rows.filter((row) => row.kind !== "folder").map((row) => ({
-                        key: row.path,
-                        name: row.name,
-                        kind: (row.kind === "other" ? "file" : row.kind) as ShelfKind,
-                        size: row.size ?? 0,
-                        modified: row.modified ?? 0,
-                        path: row.path,
-                        url: row.url,
-                    })),
-                    folders: [],
-                });
+                patch(folder.id, { status: "ready", entries: pathFiles(rows), folders: pathFolders(rows) });
             } catch (error) {
                 patch(folder.id, { status: "error", entries: [], folders: [], message: error instanceof Error ? error.message : String(error) });
             }
@@ -260,17 +268,38 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
         if (input.current) input.current.webkitdirectory = true;
     }, []);
 
-    // 从系统里把文件夹拖到置物架：拿目录句柄收进分区；拖普通文件则写进目标分区。
+    // 从系统里把文件夹拖到置物架：有本机路径的直接按路径收进分区，浏览器只拿得到句柄；拖普通文件则写进目标分区。
     useEffect(() => {
         const onShelfDrop = (event: Event) => {
-            const detail = (event as CustomEvent<{ files?: File[]; dirs?: FileSystemDirectoryHandle[]; folderId?: string | null }>).detail;
+            const detail = (event as CustomEvent<{ files?: File[]; dirs?: { name: string; path?: string; handle?: FileSystemDirectoryHandle }[]; folderId?: string | null }>).detail;
             if (!detail) return;
             void (async () => {
                 for (const dir of detail.dirs ?? []) {
-                    const id = await registerFolder(dir);
-                    await rememberFolder(ctx.storage, dir, id);
+                    if (dir.path) {
+                        // 桌面版拖入的目录：先确认能读，再按路径分区保存，之后完全不需要授权。
+                        try {
+                            await listPath(dir.path);
+                        } catch (error) {
+                            const broken = [...slotsRef.current, { folder: { id: crypto.randomUUID(), name: dir.name, engine: "path" as const, path: dir.path, addedAt: Date.now() }, status: "error" as FolderStatus, entries: [], folders: [], message: error instanceof Error ? error.message : String(error) }];
+                            slotsRef.current = broken;
+                            setSlots(broken);
+                            continue;
+                        }
+                        const folder: ShelfFolder = { id: crypto.randomUUID(), name: dir.name, engine: "path", path: dir.path, addedAt: Date.now() };
+                        const next = [...slotsRef.current, { folder, status: "loading" as FolderStatus, entries: [], folders: [] }];
+                        slotsRef.current = next;
+                        setSlots(next);
+                        await writeFolders(ctx.storage, [...await readFolders(ctx.storage), folder]);
+                        await load(folder);
+                        continue;
+                    }
+                    if (!dir.handle) continue;
+                    const id = await registerFolder(dir.handle);
+                    await rememberFolder(ctx.storage, dir.handle, id);
                     const folder: ShelfFolder = { id, name: dir.name, engine: "fsa", addedAt: Date.now() };
-                    setSlots((current) => [...current, { folder, status: "loading" as FolderStatus, entries: [], folders: [] }]);
+                    const next = [...slotsRef.current, { folder, status: "loading" as FolderStatus, entries: [], folders: [] }];
+                    slotsRef.current = next;
+                    setSlots(next);
                     await load(folder);
                 }
                 const files = detail.files ?? [];
@@ -370,7 +399,7 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
                 {!folder.collapsed && status === "auth" && <div className="wd-notice"><span>浏览器需要你重新允许访问这个文件夹。</span><Button size="xs" variant="outline" onClick={() => void load(folder, true)}>允许访问</Button></div>}
                 {!folder.collapsed && status === "missing" && <div className="wd-notice"><span>{folder.engine === "path" ? "这个路径读不到，可能已被移动或没有权限。" : "这个文件夹的访问记录已丢失，请重新添加。"}</span><Button size="xs" variant="outline" onClick={() => void remove(folder.id)}>移除</Button></div>}
                 {!folder.collapsed && status === "error" && <div className="wd-notice"><span>读取失败：{message}</span><Button size="xs" variant="outline" onClick={() => void load(folder, true)}>重试</Button></div>}
-                {!folder.collapsed && status === "ready" && !all && folders.map((child) => <DirNode key={child.path} name={child.name} path={`${folder.name}/${child.name}`} handle={child.handle} depth={0} keyword={search.trim().toLowerCase()} filter={filter} sort={sort} mode={mode} onStart={start} onStartFolder={startFolder} />)}
+                {!folder.collapsed && status === "ready" && !all && folders.map((child) => <DirNode key={child.path} name={child.name} path={`${folder.name}/${child.name}`} handle={child.handle} osPath={child.osPath} depth={0} keyword={search.trim().toLowerCase()} filter={filter} sort={sort} mode={mode} onStart={start} onStartFolder={startFolder} />)}
                 {!folder.collapsed && status === "ready" && !entries.length && !all && !folders.length && <p className="wd-empty">这里没有文件，也没有子文件夹</p>}
                 {!folder.collapsed && status === "ready" && !!entries.length && <FileList entries={entries} mode={mode} onStart={start} />}
             </section>; })}

@@ -11,6 +11,7 @@ export type PathEntry = {
 
 type FolderBridge = {
     pick(): Promise<{ path: string; name: string } | null>;
+    pathOf?(file: File): string;
     list(path: string): Promise<PathEntry[]>;
     read(path: string): Promise<{ name: string; mimeType: string; bytes: Uint8Array } | null>;
     write(path: string, files: { name: string; data: Uint8Array }[]): Promise<{ names: string[]; failed: { name: string; error: string }[] }>;
@@ -27,6 +28,16 @@ export function hasFolderBridge(): boolean {
 
 export async function pickFolderPath(): Promise<{ path: string; name: string } | null> {
     return (await folderBridge()?.pick()) ?? null;
+}
+
+/** 拖入的目录能从桌面端拿到本机路径时，直接按路径读取，跳过目录授权。 */
+export function pathOfFile(file: File | null): string {
+    if (!file) return "";
+    try {
+        return folderBridge()?.pathOf?.(file) || "";
+    } catch {
+        return "";
+    }
 }
 
 export async function listPath(path: string): Promise<PathEntry[]> {

@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef } from "react";
 import { canvasImportMedia } from "@infinite-canvas/plugin-sdk/builtin";
 import type { CanvasOverlayView, PluginContext } from "@infinite-canvas/plugin-sdk";
 import { FILE_NODE, FOLDER_NODE, FOLDER_SIZE, copyFolderInto, folderMeta, registerFolder, rememberFolder, resolveHandle, writeFiles } from "../folder/model";
-import { copyPathFolderInto, writePathFiles } from "./path-source";
+import { copyPathFolderInto, pathOfFile, writePathFiles } from "./path-source";
 import { FOLDER_DROP_EVENT } from "../shelf/drag";
 import { fileMeta, isMediaFile, storeIncomingFile } from "./model";
 
 type AddNodeOp = { type: "add_node"; node: { id: string; type: string; title: string; position: { x: number; y: number }; width: number; height: number; metadata: Record<string, unknown> } };
-type HandleItem = DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> };
+type HandleItem = DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null>; webkitGetAsEntry?: () => FileSystemEntry | null };
+/** 拖入的目录：桌面版能拿到本机路径，浏览器只有句柄。 */
+type DroppedDir = { name: string; path: string; handle?: FileSystemDirectoryHandle };
 
 /** 置物架拖入事件名：置物架自己监听，负责把文件/目录收进分区。 */
 export const SHELF_DROP_EVENT = "workdesk:shelf-drop";
@@ -80,9 +82,9 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
             const transfer = event.dataTransfer;
             if (!transfer) return;
             const types = [...transfer.types];
-            const files = [...transfer.files];
+            const dropped = [...transfer.files];
             const items = [...transfer.items];
-            if (!types.includes("Files") && files.length === 0) return;
+            if (!types.includes("Files") && dropped.length === 0) return;
             event.preventDefault();
             event.stopPropagation();
 
@@ -90,13 +92,26 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
             const folderElement = target?.closest("[data-workdesk-folder]");
             const shelfElement = target?.closest("[data-workdesk-shelf]");
 
+            // DataTransferItem 在事件返回后失效，这里同步取出条目与文件。
+            const entries = items
+                .filter((item) => item.kind === "file")
+                .map((item) => {
+                    const source = item as HandleItem;
+                    return { item: source, entry: source.webkitGetAsEntry?.() ?? null, file: source.getAsFile() };
+                });
+
             void (async () => {
-                const dirs: FileSystemDirectoryHandle[] = [];
-                for (const item of items) {
-                    if (item.kind !== "file") continue;
-                    const dir = await directoryOf(item);
-                    if (dir) dirs.push(dir);
+                const dirs: DroppedDir[] = [];
+                const files: File[] = [];
+                for (const { item, entry, file } of entries) {
+                    // 目录：桌面版按本机路径直读，浏览器退回句柄授权。
+                    if (entry?.isDirectory) {
+                        dirs.push({ name: entry.name, path: pathOfFile(file), handle: (await directoryOf(item)) ?? undefined });
+                        continue;
+                    }
+                    if (file) files.push(file);
                 }
+                if (files.length === 0 && dirs.length === 0) files.push(...dropped);
                 if (shelfElement) {
                     window.dispatchEvent(new CustomEvent(SHELF_DROP_EVENT, { detail: { files, dirs, folderId: shelfElement.getAttribute("data-shelf-folder") } }));
                     return;
@@ -127,6 +142,22 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
                 }
 
                 const origin = worldOf(event.clientX, event.clientY);
+                // 拖入的目录直接建链接文件夹卡片；拿不到本机路径的目录在画布上没有可读来源，忽略。
+                const linked = dirs.filter((dir) => dir.path);
+                if (linked.length > 0) {
+                    await canvas.transact(linked.map((dir, index) => ({
+                        type: "add_node" as const,
+                        node: {
+                            id: crypto.randomUUID(),
+                            type: FOLDER_NODE,
+                            title: dir.name,
+                            position: { x: origin.x + index * 36, y: origin.y + index * 36 },
+                            width: FOLDER_SIZE.width,
+                            height: FOLDER_SIZE.height,
+                            metadata: { folderId: "", name: dir.name, mode: "read", path: dir.path },
+                        },
+                    })));
+                }
                 const media = files.filter((file) => isMediaFile(file));
                 const rest = files.filter((file) => !isMediaFile(file));
                 if (media.length > 0) {

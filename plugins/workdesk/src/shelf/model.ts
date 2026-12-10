@@ -170,7 +170,7 @@ export async function listDirectory(handle: FileSystemDirectoryHandle): Promise<
     return entries.filter((entry): entry is ShelfEntry => entry !== null);
 }
 
-export type ShelfSubfolder = { name: string; path: string; handle: FileSystemDirectoryHandle };
+export type ShelfSubfolder = { name: string; path: string; handle?: FileSystemDirectoryHandle; osPath?: string };
 
 // 列一层：子文件夹 + 文件，供置物架按层展开、文件夹面板导航。
 export async function listChildren(handle: FileSystemDirectoryHandle, limit = MAX_ENTRIES): Promise<{ folders: ShelfSubfolder[]; files: ShelfEntry[] }> {
@@ -206,6 +206,7 @@ export async function listTree(handle: FileSystemDirectoryHandle, limit = 400, m
         }
         for (const folder of folders) {
             if (out.length >= limit) break;
+            if (!folder.handle) continue;
             await walk(folder.handle, `${prefix}${folder.name}/`, depth + 1);
         }
     };

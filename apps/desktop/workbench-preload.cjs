@@ -1,8 +1,15 @@
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("desktopFolders", {
     pick() {
         return ipcRenderer.invoke("folder:pick");
+    },
+    pathOf(file) {
+        try {
+            return webUtils.getPathForFile(file) || "";
+        } catch {
+            return "";
+        }
     },
     list(path) {
         return ipcRenderer.invoke("folder:list", path);
