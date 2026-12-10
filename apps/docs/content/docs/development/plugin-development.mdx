@@ -275,6 +275,27 @@ window.addEventListener("canvas:files-drop", onFiles);
 
 节点上下文 `ctx` 提供：`node`、`theme`、`isSelected`、`updateMetadata`、`updateNode({ title, width, height })`、`transact(ops)`、`getUpstream()`、`getDownstream()`、`getNodes()`、`openPanel()`、`closePanel()`、`models`、`storage`。
 
+### 停靠式浮窗
+
+`canvasWidgets` 的值可以加 `dock: "bottom"`，浮窗会固定停靠在画布底部工具条上方：没有标题栏，不能拖动或缩放，内容宽度上限 720px。适合批注这类需要一直显示的工具条。
+
+```ts
+builtinPlugin.extensions.contribute(canvasWidgets, { id: "my-plugin:annotations", value: { title: "批注", dock: "bottom", defaultRect: { x: 0, y: 0, width: 720, height: 72 }, Content } });
+```
+
+### 桌面版路径访问
+
+桌面版通过 preload 暴露 `window.desktopFolders`（`pick()`、`list(path)`、`read(path)`），插件可以用它直接读取本机目录，不需要 File System Access 的授权：
+
+```ts
+const pick = await window.desktopFolders?.pick();
+const rows = await window.desktopFolders?.list(pick.path); // { name, kind, path, size, modified, mimeType, url }
+```
+
+- `kind` 为 `folder` / `image` / `video` / `audio` / `other`，文件的 `url` 是 `ic-folder://` 协议地址，可直接放进 `<img src>`。
+- `read(path)` 返回 `{ name, mimeType, bytes }`，需要 `File` 时自行用 `new File([bytes], name, { type })` 包装。
+- 只能读用户主动选择并传入的路径；插件不要自行拼路径。
+
 想让节点内容能被下游节点作为参考，再贡献一个 `nodeResources`：
 
 ```ts
