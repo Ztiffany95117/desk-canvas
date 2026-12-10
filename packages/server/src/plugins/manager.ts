@@ -60,16 +60,25 @@ export class PluginManager implements PluginAdapter {
         return this.root;
     }
 
-    /** 桌面版与命令行自带的插件：工作区里还没有同名目录时复制一份并默认启用，之后行为与手动安装一致。 */
+    /** 桌面版与命令行自带的插件：工作区里没有同名目录时复制一份并默认启用；内置版本更新时覆盖旧副本。 */
     async seedBuiltins(directory?: string) {
         if (!directory) return;
         const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
         for (const entry of entries) {
             if (!entry.isDirectory() || !isPluginFolder(entry.name)) continue;
+            const source = path.join(directory, entry.name);
             const target = path.join(this.root, entry.name);
-            if (await stat(target).then(() => true, () => false)) continue;
+            const installed = await stat(target).then(() => true, () => false);
+            if (installed) {
+                const [next, current] = await Promise.all([
+                    readFile(path.join(source, "dist/client.js")).catch(() => null),
+                    readFile(path.join(target, "dist/client.js")).catch(() => null),
+                ]);
+                if (next && current && next.equals(current)) continue;
+                await rm(target, { recursive: true, force: true });
+            }
             await mkdir(this.root, { recursive: true });
-            await cp(path.join(directory, entry.name), target, { recursive: true, force: true });
+            await cp(source, target, { recursive: true, force: true });
             await this.mutate((state) => ({ ...state, enabled: { ...state.enabled, [entry.name]: state.enabled[entry.name] ?? true } }));
         }
     }
