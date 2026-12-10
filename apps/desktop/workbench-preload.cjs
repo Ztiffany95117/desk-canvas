@@ -12,4 +12,10 @@ contextBridge.exposeInMainWorld("desktopFolders", {
         if (!file) return null;
         return { name: file.name, mimeType: file.mimeType, bytes: file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data ?? []) };
     },
+    write(path, files) {
+        return ipcRenderer.invoke("folder:write", path, files);
+    },
+    copy(source, parent, name) {
+        return ipcRenderer.invoke("folder:copy", source, parent, name);
+    },
 });

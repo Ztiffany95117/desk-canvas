@@ -8,7 +8,7 @@ import { directoryPicker, dropHandle, entriesOf, formatSize, listChildren, listT
 import { registerFolder, rememberFolder, resolveHandle, writeFiles } from "../folder/model";
 import { SHELF_DROP_EVENT } from "../file/intake";
 import { useShelfDrag } from "./drag";
-import { listPath, hasFolderBridge } from "../file/path-source";
+import { listPath, hasFolderBridge, writePathFiles } from "../file/path-source";
 
 type Slot = { folder: ShelfFolder; status: FolderStatus; entries: ShelfEntry[]; folders: ShelfSubfolder[]; message?: string; all?: ShelfEntry[] };
 
@@ -65,7 +65,7 @@ function preview(entry: ShelfEntry) {
 }
 
 type StartDrag = (event: React.PointerEvent, entry: ShelfEntry) => void;
-type StartFolderDrag = (event: React.PointerEvent, name: string, resolve: () => Promise<FileSystemDirectoryHandle | null>) => void;
+type StartFolderDrag = (event: React.PointerEvent, name: string, resolve: () => Promise<FileSystemDirectoryHandle | null>, path?: string) => void;
 
 // 非图片文件统一压成一行：图标 + 文件名 + 扩展名 + 大小，比大卡片省一半以上高度。
 function FileRows({ entries, onStart }: { entries: readonly ShelfEntry[]; onStart: StartDrag }) {
@@ -278,6 +278,12 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
                 const folderId = detail.folderId ?? slotsRef.current[0]?.folder.id;
                 const folder = slotsRef.current.find((slot) => slot.folder.id === folderId);
                 if (!folder) return;
+                // 路径分区直接写本机目录，不申请任何授权。
+                if (folder.folder.engine === "path" && folder.folder.path) {
+                    await writePathFiles(folder.folder.path, files);
+                    await load(folder.folder);
+                    return;
+                }
                 const resolved = await resolveHandle(folder.folder.id, "readwrite", true);
                 if (!resolved.ok) { patch(folder.folder.id, { status: "auth" }); return; }
                 await writeFiles(resolved.handle, files);
@@ -349,7 +355,7 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
         <div className="wd-scroll">
             {!slots.length && <p className="wd-empty">{loading ? "正在读取置物架…" : "还没有文件夹。添加后可以同时看到多个文件夹的内容，文件直接拖进画布。"}</p>}
             {visible.map((slot) => { const { folder, status, entries, folders, message, all } = slot; return <section className="wd-folder" key={folder.id} data-shelf-folder={folder.id}>
-                <div className="wd-folder-head" onPointerDown={(event) => startFolder(event, folder.name, () => loadHandle(folder.id))}>
+                <div className="wd-folder-head" onPointerDown={(event) => startFolder(event, folder.name, () => loadHandle(folder.id), folder.path)}>
                     <Button size="icon-xs" variant="ghost" onClick={() => void collapse(folder.id)} title={folder.collapsed ? "展开" : "收起"}>{folder.collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</Button>
                     <span className="wd-name" title={folder.name}>{folder.name}</span>
                     <span className="wd-dim">{folder.engine === "session" ? "临时" : status === "ready" ? `${entries.length} 个` : ""}</span>

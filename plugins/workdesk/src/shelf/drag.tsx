@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ShelfEntry } from "./model";
+import { readPathFile } from "../file/path-source";
 
 type Ghost = { name: string; x: number; y: number };
 type Payload =
     | { kind: "file"; entry: ShelfEntry }
-    | { kind: "folder"; name: string; resolve: () => Promise<FileSystemDirectoryHandle | null> };
+    | { kind: "folder"; name: string; path?: string; resolve: () => Promise<FileSystemDirectoryHandle | null> };
 type Pending = { payload: Payload; x: number; y: number; moved: boolean };
 
 /** 文件夹拖到画布时用 CustomEvent 传递句柄：DataTransfer 塞不进 FileSystemHandle。 */
@@ -38,6 +39,10 @@ export function useShelfDrag() {
             const payload = current.payload;
             if (payload.kind === "folder") {
                 const { clientX, clientY } = event;
+                if (payload.path) {
+                    window.dispatchEvent(new CustomEvent(FOLDER_DROP_EVENT, { detail: { path: payload.path, name: payload.name, clientX, clientY } }));
+                    return;
+                }
                 void payload.resolve().then((handle) => {
                     if (!handle) return;
                     window.dispatchEvent(new CustomEvent(FOLDER_DROP_EVENT, { detail: { handle, name: payload.name, clientX, clientY } }));
@@ -50,6 +55,13 @@ export function useShelfDrag() {
             const entry = payload.entry;
             void (async () => {
                 let file = entry.file;
+                if (!file && entry.path) {
+                    try {
+                        file = (await readPathFile(entry.path)) ?? undefined;
+                    } catch {
+                        file = undefined;
+                    }
+                }
                 if (!file && entry.url) {
                     try {
                         file = new File([await (await fetch(entry.url)).blob()], entry.name);
@@ -102,8 +114,8 @@ export function useShelfDrag() {
         remember({ kind: "file", entry }, event);
     }, [remember]);
 
-    const startFolder = useCallback((event: React.PointerEvent, name: string, resolve: () => Promise<FileSystemDirectoryHandle | null>) => {
-        remember({ kind: "folder", name, resolve }, event);
+    const startFolder = useCallback((event: React.PointerEvent, name: string, resolve: () => Promise<FileSystemDirectoryHandle | null>, path?: string) => {
+        remember({ kind: "folder", name, path, resolve }, event);
     }, [remember]);
 
     return { start, startFolder };

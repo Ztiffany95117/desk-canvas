@@ -1,9 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, shell } from "electron";
 import { fork } from "node:child_process";
 import { createServer } from "node:net";
-import { readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { cp, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, extname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -203,6 +204,61 @@ async function readFolderFile(value) {
     if (!info.isFile()) throw new Error("只能读取文件");
     if (info.size > 256 * 1024 * 1024) throw new Error("文件太大");
     return { name: target.split(/[\\/]/).pop() ?? "file", mimeType: MIME_BY_EXT[extname(target).toLowerCase()] ?? "application/octet-stream", data: await readFile(target) };
+}
+
+function safeName(value) {
+    const base = basename(String(value ?? "")).replace(/[<>:"|?*\0]/g, "_").trim();
+    return base && base !== "." && base !== ".." ? base : "file";
+}
+
+function uniqueName(directory, name, taken) {
+    const dot = name.lastIndexOf(".");
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    const extension = dot > 0 ? name.slice(dot) : "";
+    let candidate = name;
+    for (let index = 2; taken.has(candidate.toLowerCase()) || existsSync(join(directory, candidate)); index += 1) {
+        candidate = `${stem} (${index})${extension}`;
+    }
+    taken.add(candidate.toLowerCase());
+    return candidate;
+}
+
+async function writeFolderFiles(value, items) {
+    const directory = folderPath(value);
+    const info = await stat(directory);
+    if (!info.isDirectory()) throw new Error("目标不是文件夹");
+    const taken = new Set();
+    const names = [];
+    const failed = [];
+    for (const item of Array.isArray(items) ? items : []) {
+        const name = safeName(item?.name);
+        const data = item?.data;
+        if (!(data instanceof Uint8Array)) { failed.push({ name, error: "内容无效" }); continue; }
+        if (data.byteLength > 256 * 1024 * 1024) { failed.push({ name, error: "文件太大" }); continue; }
+        try {
+            const target = uniqueName(directory, name, taken);
+            await writeFile(join(directory, target), data);
+            names.push(target);
+        } catch (error) {
+            failed.push({ name, error: error instanceof Error ? error.message : String(error) });
+        }
+    }
+    return { names, failed };
+}
+
+async function copyFolderIntoFolder(sourceValue, parentValue, name) {
+    const source = folderPath(sourceValue);
+    const parent = folderPath(parentValue);
+    const sourceInfo = await stat(source);
+    const parentInfo = await stat(parent);
+    if (!sourceInfo.isDirectory()) throw new Error("源不是文件夹");
+    if (!parentInfo.isDirectory()) throw new Error("目标不是文件夹");
+    if (source === parent) throw new Error("不能把文件夹复制到它自己里");
+    if (parent.startsWith(source.endsWith(sep) ? source : source + sep)) throw new Error("不能把文件夹复制到它自己的子目录里");
+    const taken = new Set((await readdir(parent)).map((entry) => entry.toLowerCase()));
+    const targetName = uniqueName(parent, safeName(name || basename(source)), taken);
+    await cp(source, join(parent, targetName), { recursive: true, force: false });
+    return { name: targetName };
 }
 
 function writeState() {
@@ -571,6 +627,14 @@ function registerIpc() {
     ipcMain.handle("folder:read", (event, value) => {
         if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
         return readFolderFile(value);
+    });
+    ipcMain.handle("folder:write", (event, value, items) => {
+        if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
+        return writeFolderFiles(value, items);
+    });
+    ipcMain.handle("folder:copy", (event, source, parent, name) => {
+        if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
+        return copyFolderIntoFolder(source, parent, name);
     });
     ipcMain.on("island:expand", () => { expandFromIsland(); });
     ipcMain.on("island:resize", (_event, width) => { if (Number.isFinite(width)) placeIsland(width); });

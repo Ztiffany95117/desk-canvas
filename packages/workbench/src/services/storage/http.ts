@@ -21,7 +21,7 @@ export function createHttpStorage(): StorageAdapter {
         const change = data as StorageChange;
         if (change.clientId === clientId) return;
         listeners.get(change.collection)?.forEach((listener) => listener(change.key));
-    }, () => reportStorageError(new StorageError("STORAGE_UNAVAILABLE")));
+    }, () => console.warn("[storage] 实时同步连接已断开，稍后自动重连"));
     window.addEventListener("pagehide", closeSocket, { once: true });
 
     async function request(path: string, init?: RequestInit) {

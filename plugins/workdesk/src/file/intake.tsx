@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { canvasImportMedia } from "@infinite-canvas/plugin-sdk/builtin";
 import type { CanvasOverlayView, PluginContext } from "@infinite-canvas/plugin-sdk";
 import { FILE_NODE, FOLDER_NODE, FOLDER_SIZE, copyFolderInto, folderMeta, registerFolder, rememberFolder, resolveHandle, writeFiles } from "../folder/model";
+import { copyPathFolderInto, writePathFiles } from "./path-source";
 import { FOLDER_DROP_EVENT } from "../shelf/drag";
 import { fileMeta, isMediaFile, storeIncomingFile } from "./model";
 
@@ -58,6 +59,15 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
             return { x: (clientX - rect.left) / zoom, y: (clientY - rect.top) / zoom };
         };
         const targetOf = (event: DragEvent) => event.target instanceof Element ? event.target : null;
+        // 文件夹卡片有两种：句柄文件夹（FSA，需要授权）与本机路径文件夹（桌面版直读直写）。
+        const folderTargetOf = (element: Element | null) => {
+            if (!element) return null;
+            return {
+                path: element.getAttribute("data-workdesk-folder-path") ?? "",
+                folderId: element.getAttribute("data-workdesk-folder") ?? "",
+                mode: element.getAttribute("data-workdesk-folder-mode") ?? "",
+            };
+        };
 
         const onDragOver = (event: DragEvent) => {
             const types = event.dataTransfer ? [...event.dataTransfer.types] : [];
@@ -92,13 +102,25 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
                     return;
                 }
                 if (folderElement) {
-                    const folderId = folderElement.getAttribute("data-workdesk-folder");
-                    if (folderId) {
+                    const folder = folderTargetOf(folderElement);
+                    if (!folder) return;
+                    // 路径文件夹：直接写本机目录，不申请授权。
+                    if (folder.path) {
+                        try {
+                            if (files.length === 0) throw new Error("没有可写入的文件");
+                            await writePathFiles(folder.path, files);
+                            window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId: folder.folderId } }));
+                        } catch (pathError) {
+                            window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId: folder.folderId, error: pathError instanceof Error ? pathError.message : String(pathError) } }));
+                        }
+                        return;
+                    }
+                    if (folder.folderId) {
                         // 只读卡片直接给提示，不去申请写入授权。
-                        if (folderElement.getAttribute("data-workdesk-folder-mode") !== "readwrite") {
-                            window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId, error: "这个文件夹是只读的，无法写入" } }));
+                        if (folder.mode !== "readwrite") {
+                            window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId: folder.folderId, error: "这个文件夹是只读的，无法写入" } }));
                         } else {
-                            await writeIntoFolder(folderId, files);
+                            await writeIntoFolder(folder.folderId, files);
                         }
                     }
                     return;
@@ -146,13 +168,14 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
             const detail = (event as CustomEvent<{ files?: File[]; nodes?: CanvasDropNode[] }>).detail;
             const target = event.target instanceof Element ? event.target : null;
             const folderElement = target?.closest("[data-workdesk-folder]") ?? null;
-            const folderId = folderElement?.getAttribute("data-workdesk-folder");
-            if (!folderId) return;
+            const folder = folderTargetOf(folderElement);
+            if (!folder || (!folder.path && !folder.folderId)) return;
             event.preventDefault();
-            if (folderElement?.getAttribute("data-workdesk-folder-mode") !== "readwrite") {
+            if (!folder.path && folder.mode !== "readwrite") {
                 window.dispatchEvent(new CustomEvent(CANVAS_FILES_RESULT_EVENT, { detail: { ok: false, error: "这个文件夹是只读的，无法写入" } }));
                 return;
             }
+            const changed = () => window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId: folder.folderId } }));
             void (async () => {
                 const nodes = detail?.nodes ?? [];
                 const files = [...(detail?.files ?? [])];
@@ -169,13 +192,18 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
                             continue;
                         }
                         try {
-                            const from = await resolveHandle(source.folderId, "read", true);
-                            if (!from.ok) throw new Error(from.reason === "missing" ? "源文件夹已失效，请重新添加文件夹卡片" : "需要源文件夹的读取授权");
-                            const to = await resolveHandle(folderId, "readwrite", true);
-                            if (!to.ok) throw new Error(to.reason === "missing" ? "目标文件夹已失效，请重新添加文件夹卡片" : "目标文件夹需要写入授权");
-                            const result = await copyFolderInto(from.handle, to.handle, source.name, ctx.signal);
-                            if (result.failed.length > 0) throw new Error(`有 ${result.failed.length} 个条目复制失败`);
-                            window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId } }));
+                            if (folder.path) {
+                                if (!source.path) throw new Error("只能把链接文件夹复制到链接文件夹里");
+                                await copyPathFolderInto(source.path, folder.path, source.name);
+                            } else {
+                                const from = await resolveHandle(source.folderId, "read", true);
+                                if (!from.ok) throw new Error(from.reason === "missing" ? "源文件夹已失效，请重新添加文件夹卡片" : "需要源文件夹的读取授权");
+                                const to = await resolveHandle(folder.folderId, "readwrite", true);
+                                if (!to.ok) throw new Error(to.reason === "missing" ? "目标文件夹已失效，请重新添加文件夹卡片" : "目标文件夹需要写入授权");
+                                const result = await copyFolderInto(from.handle, to.handle, source.name, ctx.signal);
+                                if (result.failed.length > 0) throw new Error(`有 ${result.failed.length} 个条目复制失败`);
+                            }
+                            changed();
                             consumed.push(batch.node.id);
                         } catch (error) {
                             failure = error;
@@ -190,7 +218,12 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
                     }
                     if (batch.files.length === 0) continue;
                     try {
-                        await writeIntoFolder(folderId, batch.files);
+                        if (folder.path) {
+                            await writePathFiles(folder.path, batch.files);
+                            changed();
+                        } else {
+                            await writeIntoFolder(folder.folderId, batch.files);
+                        }
                         consumed.push(batch.node.id);
                     } catch (error) {
                         failure = error;
@@ -206,13 +239,28 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
 
         // 置物架里拖出的文件夹：句柄进不了 DataTransfer，改用自定义事件。
         const onFolderDrop = (event: Event) => {
-            const detail = (event as CustomEvent<{ handle: FileSystemDirectoryHandle; name: string; clientX: number; clientY: number }>).detail;
-            if (!detail?.handle) return;
+            const detail = (event as CustomEvent<{ handle?: FileSystemDirectoryHandle; path?: string; name: string; clientX: number; clientY: number }>).detail;
+            if (!detail || (!detail.handle && !detail.path)) return;
             void (async () => {
                 const origin = worldOf(detail.clientX, detail.clientY);
-                const folderId = await registerFolder(detail.handle);
+                if (detail.path) {
+                    await canvas.transact([{
+                        type: "add_node",
+                        node: {
+                            id: crypto.randomUUID(),
+                            type: FOLDER_NODE,
+                            title: detail.name,
+                            position: origin,
+                            width: FOLDER_SIZE.width,
+                            height: FOLDER_SIZE.height,
+                            metadata: { folderId: "", name: detail.name, mode: "read", path: detail.path },
+                        },
+                    }]);
+                    return;
+                }
+                const folderId = await registerFolder(detail.handle!);
                 if (!folderId) return;
-                await rememberFolder(ctx.storage, detail.handle, folderId);
+                await rememberFolder(ctx.storage, detail.handle!, folderId);
                 await canvas.transact([{
                     type: "add_node",
                     node: {

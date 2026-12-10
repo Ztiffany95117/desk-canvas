@@ -442,6 +442,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         className="wd-folder-card"
         data-workdesk-folder={meta?.folderId}
         data-workdesk-folder-mode={meta?.mode}
+        data-workdesk-folder-path={meta?.path || undefined}
         data-canvas-file-drop="true"
         data-dragging={dragging ? "true" : "false"}
         data-open={open ? "true" : "false"}

@@ -13,6 +13,8 @@ type FolderBridge = {
     pick(): Promise<{ path: string; name: string } | null>;
     list(path: string): Promise<PathEntry[]>;
     read(path: string): Promise<{ name: string; mimeType: string; bytes: Uint8Array } | null>;
+    write(path: string, files: { name: string; data: Uint8Array }[]): Promise<{ names: string[]; failed: { name: string; error: string }[] }>;
+    copy(source: string, parent: string, name: string): Promise<{ name: string }>;
 };
 
 export function folderBridge(): FolderBridge | undefined {
@@ -40,4 +42,24 @@ export async function readPathFile(path: string): Promise<File | null> {
 
 export function pathFileUrl(path: string): string {
     return `ic-folder://local/${encodeURIComponent(path)}`;
+}
+
+/** 把文件写进本机目录（重名自动加序号），桌面版无需任何授权。 */
+export async function writePathFiles(path: string, files: readonly File[]) {
+    const bridge = folderBridge();
+    if (!bridge) throw new Error("当前环境不支持写入本机目录");
+    const payload = [];
+    for (const file of files) {
+        payload.push({ name: file.name, data: new Uint8Array(await file.arrayBuffer()) });
+    }
+    const result = await bridge.write(path, payload);
+    if (!result || result.names.length === 0) throw new Error(result?.failed[0]?.error || "写入失败");
+    return result;
+}
+
+/** 在本机目录里新建同名子文件夹并复制源目录内容。 */
+export async function copyPathFolderInto(source: string, parent: string, name: string) {
+    const bridge = folderBridge();
+    if (!bridge) throw new Error("当前环境不支持复制本机目录");
+    return bridge.copy(source, parent, name);
 }
