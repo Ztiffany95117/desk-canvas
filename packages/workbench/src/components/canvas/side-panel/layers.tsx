@@ -174,7 +174,12 @@ export function CanvasLayersTab({ ctx }: ComponentProps<PluginCanvasSideTab["Con
                 const count = counts.get(layer.id) ?? 0;
                 const dropTarget = Boolean(drag?.active && drag.overId === layer.id);
                 const dragging = Boolean(drag?.active && drag.id === layer.id);
-                return <div key={layer.id} data-layer-row={layer.id} data-drop={dropTarget ? (drag?.after ? "after" : "before") : undefined} onClick={() => {
+                return <div key={layer.id} data-layer-row={layer.id} data-drop={dropTarget ? (drag?.after ? "after" : "before") : undefined} onPointerDown={(event) => {
+                    if (event.button !== 0) return;
+                    const target = event.target as HTMLElement;
+                    if (target.closest("input") || target.closest('[aria-label="拖动排序图层"]')) return;
+                    updateDrag({ id: layer.id, startY: event.clientY, active: false, overId: null, after: false });
+                }} onClick={() => {
                     if (suppressClickRef.current) { suppressClickRef.current = false; return; }
                     selectLayer(layer);
                 }} onContextMenu={(event) => {
