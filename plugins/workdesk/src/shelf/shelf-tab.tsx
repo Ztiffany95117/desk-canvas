@@ -8,7 +8,7 @@ import { directoryPicker, dropHandle, entriesOf, formatSize, listChildren, listT
 import { registerFolder, rememberFolder, resolveHandle, writeFiles } from "../folder/model";
 import { SHELF_DROP_EVENT } from "../file/intake";
 import { useShelfDrag } from "./drag";
-import { listPath, pickFolderPath, hasFolderBridge } from "../file/path-source";
+import { listPath, hasFolderBridge } from "../file/path-source";
 
 type Slot = { folder: ShelfFolder; status: FolderStatus; entries: ShelfEntry[]; folders: ShelfSubfolder[]; message?: string; all?: ShelfEntry[] };
 
@@ -137,6 +137,9 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
     const [sort, setSort] = useState<(typeof SORTS)[number]["value"]>("name");
     const [mode, setMode] = useState<"grid" | "list">("grid");
     const [loading, setLoading] = useState(true);
+    const [pathDraft, setPathDraft] = useState<string | null>(null);
+    const [pathBusy, setPathBusy] = useState(false);
+    const [pathError, setPathError] = useState("");
     const input = useRef<HTMLInputElement>(null);
     const slotsRef = useRef<Slot[]>([]);
     const { start, startFolder } = useShelfDrag();
@@ -200,14 +203,10 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
     }, [ctx, load]);
 
     const add = async () => {
+        // 桌面版：粘贴路径直接读取，不弹目录选择框。
         if (hasFolderBridge()) {
-            const picked = await pickFolderPath();
-            if (!picked) return;
-            const folder: ShelfFolder = { id: crypto.randomUUID(), name: picked.name, engine: "path", path: picked.path, addedAt: Date.now() };
-            const next = [...slotsRef.current, { folder, status: "loading" as FolderStatus, entries: [], folders: [] }];
-            setSlots(next);
-            await persist(next);
-            await load(folder);
+            setPathError("");
+            setPathDraft((value) => (value === null ? "" : null));
             return;
         }
         const picker = directoryPicker();
@@ -222,6 +221,28 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
             await load(folder);
         } catch (error) {
             if ((error as DOMException | undefined)?.name !== "AbortError") console.error("[workdesk] 添加文件夹", error);
+        }
+    };
+
+    // 链接文件夹：校验路径可读后再加入置物架，只读展示。
+    const submitPath = async () => {
+        const path = (pathDraft ?? "").trim();
+        if (!path) return;
+        setPathBusy(true);
+        try {
+            await listPath(path);
+            const name = path.split(/[\\/]/).filter(Boolean).pop() || path;
+            const folder: ShelfFolder = { id: crypto.randomUUID(), name, engine: "path", path, addedAt: Date.now() };
+            const next = [...slotsRef.current, { folder, status: "loading" as FolderStatus, entries: [], folders: [] }];
+            setSlots(next);
+            await persist(next);
+            setPathDraft(null);
+            setPathError("");
+            await load(folder);
+        } catch (error) {
+            setPathError(error instanceof Error ? error.message : String(error));
+        } finally {
+            setPathBusy(false);
         }
     };
 
@@ -305,6 +326,15 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
             <span className="wd-grow" />
             <Button size="xs" variant="ghost" onClick={() => setMode(mode === "grid" ? "list" : "grid")} title={mode === "grid" ? "切换列表" : "切换网格"}>{mode === "grid" ? "列表" : "网格"}</Button>
         </div>
+        {pathDraft !== null ? <div className="wd-bar">
+            <Input className="wd-path-input" autoFocus value={pathDraft} placeholder="粘贴本机文件夹路径，例如 F:\\相册" onChange={(event) => setPathDraft(event.currentTarget.value)} onKeyDown={(event) => {
+                if (event.key === "Enter") { event.preventDefault(); void submitPath(); }
+                else if (event.key === "Escape") setPathDraft(null);
+            }} />
+            <Button size="sm" variant="outline" disabled={pathBusy || !pathDraft.trim()} onClick={() => void submitPath()}>{pathBusy ? "读取中…" : "添加"}</Button>
+            <Button size="sm" variant="ghost" onClick={() => setPathDraft(null)}>取消</Button>
+        </div> : null}
+        {pathError ? <p className="wd-folder-error">{pathError}</p> : null}
         <div className="wd-bar">
             <Input className="wd-search" value={search} placeholder="搜索文件" onChange={(event) => setSearch(event.currentTarget.value)} />
             <Select value={filter} onValueChange={(value) => setFilter(value as ShelfKind | "all")}>

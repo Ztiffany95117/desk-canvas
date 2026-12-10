@@ -1,25 +1,23 @@
 import { FolderOpen, FolderPlus } from "lucide-react";
 import type { PluginCanvas, PluginContext, PluginMenu } from "@infinite-canvas/plugin-sdk";
 import { directoryPicker, permission } from "../shelf/model";
-import { hasFolderBridge, pickFolderPath } from "../file/path-source";
+import { hasFolderBridge } from "../file/path-source";
 import { FOLDER_NODE, FOLDER_SIZE, registerFolder, rememberFolder } from "./model";
 
 // 只有空白画布右键会走这里：新建一张文件夹卡片（背后是磁盘上的真实目录）。
 async function createFolderCard(ctx: PluginContext, canvas: PluginCanvas, position: { x: number; y: number }) {
-    // 桌面版：直接用本机目录路径，不再要求浏览器授权。
+    // 桌面版：卡片自带路径输入框，粘贴本机路径即可读取，不再请求目录授权。
     if (hasFolderBridge()) {
-        const picked = await pickFolderPath();
-        if (!picked) return;
         await canvas.transact([{
             type: "add_node",
             node: {
                 id: crypto.randomUUID(),
                 type: FOLDER_NODE,
-                title: picked.name,
+                title: "链接文件夹",
                 position,
                 width: FOLDER_SIZE.width,
                 height: FOLDER_SIZE.height,
-                metadata: { folderId: "", name: picked.name, mode: "read", path: picked.path },
+                metadata: { folderId: "", name: "链接文件夹", mode: "read", path: "" },
             },
         }]);
         return;

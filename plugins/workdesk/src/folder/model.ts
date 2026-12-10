@@ -11,8 +11,8 @@ export function folderMeta(metadata: Record<string, unknown> | undefined): Folde
     if (!metadata) return null;
     const folderId = metadata.folderId;
     const name = metadata.name;
-    const path = typeof metadata.path === "string" && metadata.path ? metadata.path : undefined;
-    if (path) return { folderId: typeof folderId === "string" ? folderId : "", name: typeof name === "string" ? name : "文件夹", mode: "read", path };
+    // 路径文件夹：path 存在即视为链接目录，空字符串表示「还没填路径」，卡片会显示输入框。
+    if (typeof metadata.path === "string") return { folderId: typeof folderId === "string" ? folderId : "", name: typeof name === "string" && name ? name : "链接文件夹", mode: "read", path: metadata.path };
     if (typeof folderId !== "string" || !folderId || typeof name !== "string") return null;
     return { folderId, name, mode: metadata.mode === "readwrite" ? "readwrite" : "read" };
 }

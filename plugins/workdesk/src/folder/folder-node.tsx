@@ -105,6 +105,41 @@ function FolderStatus({ state, onAuthorize, onRebind, onRetry }: { state: { stat
     return null;
 }
 
+// 桌面版新建的「链接文件夹」先显示路径输入框：粘贴本机路径即可读取，不需要目录授权。
+function PathEntry({ ctx }: { ctx: CanvasNodeContext }) {
+    const [value, setValue] = useState("");
+    const [error, setError] = useState("");
+    const [busy, setBusy] = useState(false);
+
+    const submit = async () => {
+        const path = value.trim();
+        if (!path || busy) return;
+        setBusy(true);
+        setError("");
+        try {
+            await listPath(path);
+            const name = path.split(/[\\/]/).filter(Boolean).pop() || path;
+            ctx.updateMetadata({ path, name, folderId: "", mode: "read" });
+            ctx.updateNode({ title: name });
+        } catch (cause) {
+            setError(cause instanceof Error ? cause.message : String(cause));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return <div className="wd-path-entry" onDoubleClick={(event) => event.stopPropagation()}>
+        <p className="wd-folder-tip">粘贴本机文件夹路径，直接读取，不需要授权。</p>
+        <div className="wd-path-row">
+            <input className="wd-path-input" value={value} placeholder="例如 F:\\相册" disabled={busy} onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => {
+                if (event.key === "Enter") { event.preventDefault(); void submit(); }
+            }} />
+            <button type="button" className="wd-btn" disabled={busy || !value.trim()} onClick={() => void submit()}>{busy ? "读取中…" : "打开"}</button>
+        </div>
+        {error ? <p className="wd-folder-error">{error}</p> : null}
+    </div>;
+}
+
 function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     const meta = folderMeta(ctx.node.metadata);
     const preview = usePreview(meta ?? { folderId: "", name: "", mode: "read" });
@@ -436,7 +471,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
             <button type="button" className="wd-icon-btn" title={open ? "收起文件夹" : "展开文件夹"} aria-label={open ? "收起文件夹" : "展开文件夹"} onClick={(event) => { event.stopPropagation(); toggleOpen(); }}>{open ? <Minimize2 size={13} /> : <Maximize2 size={13} />}</button>
             {open ? <button type="button" className="wd-icon-btn" title="切换网格/详情" aria-label="切换网格/详情" onClick={(event) => { event.stopPropagation(); toggleView(); }}>{view === "grid" ? <List size={13} /> : <LayoutGrid size={13} />}</button> : null}
         </div>
-        {!open ? (preview.state.status !== "ready"
+        {meta?.path === "" ? <PathEntry ctx={ctx} /> : !open ? (preview.state.status !== "ready"
             ? <FolderStatus state={preview.state} onAuthorize={preview.authorize} onRebind={rebind} onRetry={preview.refresh} />
             : preview.state.count === 0
                 ? <p className="wd-empty">空文件夹 · 拖文件到这里</p>

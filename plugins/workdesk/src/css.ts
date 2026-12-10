@@ -101,6 +101,11 @@ export const workdeskCss = `
 .wd-folder-foot { display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: space-between; color: var(--muted-foreground); font-size: 11px; }
 .wd-folder-error { color: #ef4444; }
 .wd-folder-tip { display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; flex: 1 1 auto; padding: 10px; color: var(--muted-foreground); font-size: 12px; text-align: center; }
+.wd-path-entry { display: flex; flex-direction: column; gap: 8px; justify-content: center; flex: 1 1 auto; padding: 10px 6px; }
+.wd-path-entry .wd-folder-tip { flex: 0 0 auto; padding: 0; }
+.wd-path-row { display: flex; gap: 6px; align-items: center; }
+.wd-path-input { flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--foreground); font-size: 12px; outline: none; }
+.wd-path-input:focus { border-color: var(--primary); }
 .wd-file-card { display: flex; flex-direction: column; gap: 6px; height: 100%; padding: 12px; box-sizing: border-box; justify-content: center; }
 .wd-file-icon { color: var(--muted-foreground); display: flex; }
 .wd-file-name { font-size: 13px; font-weight: 600; color: var(--foreground); white-space: normal; overflow-wrap: anywhere; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; }
