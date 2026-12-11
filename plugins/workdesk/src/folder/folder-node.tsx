@@ -180,8 +180,16 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
 
     const current = stack.length ? stack[stack.length - 1].handle : undefined;
     const drag = useShelfDrag();
-    // 宿主用 mousedown 启动节点拖动，内容区按下时先拦下来，拖拽和点选都交给卡片自己处理。
-    const stopNodeDrag = (event: React.MouseEvent) => event.stopPropagation();
+    // 多选时整组拖动：按下瞬间记录，避免后续选中变化导致拖出子项和宿主拖动同时启动。
+    const groupPress = useRef(false);
+    const isGroupDrag = () => {
+        const ids = ctx.getSnapshot().selection.nodeIds;
+        return ids.length > 1 && ids.includes(ctx.node.id);
+    };
+    // 宿主用 mousedown 启动节点拖动；单选时内容区先拦下来，多选时放行让宿主移动整组。
+    const stopNodeDrag = (event: React.MouseEvent) => {
+        if (!groupPress.current) event.stopPropagation();
+    };
 
     const revokeKids = useCallback(() => {
         for (const url of kidsUrls.current.values()) URL.revokeObjectURL(url);
@@ -200,7 +208,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
 
     // 卡片里的文件和子文件夹也能拖到画布：复用置物架的指针拖拽，松手时在落点补一个 drop 事件。
     const dragFile = (event: React.PointerEvent, item: { name: string; kind?: ShelfKind; path?: string }) => {
-        if (event.button !== 0) return;
+        if (event.button !== 0 || groupPress.current) return;
         // 拦住宿主的节点拖动，卡片里的条目只负责把文件拖出去。
         event.stopPropagation();
         const entry = kids?.entries.find((candidate) => candidate.name === item.name);
@@ -210,7 +218,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     };
 
     const dragFolder = (folder: { name: string; handle?: FileSystemDirectoryHandle; path?: string }) => (event: React.PointerEvent) => {
-        if (event.button !== 0) return;
+        if (event.button !== 0 || groupPress.current) return;
         event.stopPropagation();
         drag.startFolder(event, folder.name, async () => folder.handle ?? null, folder.path);
     };
@@ -543,6 +551,9 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         data-dragging={dragging ? "true" : "false"}
         data-open={open ? "true" : "false"}
         data-receive={receive ? "true" : "false"}
+        onPointerDownCapture={() => {
+            groupPress.current = isGroupDrag();
+        }}
         onDragStart={(event) => {
             // 缩略图和按钮不要触发原生拖拽，拖出文件统一交给指针拖拽。
             event.preventDefault();
