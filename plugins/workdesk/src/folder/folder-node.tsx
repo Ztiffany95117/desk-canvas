@@ -180,6 +180,8 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
 
     const current = stack.length ? stack[stack.length - 1].handle : undefined;
     const drag = useShelfDrag();
+    // 宿主用 mousedown 启动节点拖动，内容区按下时先拦下来，拖拽和点选都交给卡片自己处理。
+    const stopNodeDrag = (event: React.MouseEvent) => event.stopPropagation();
 
     const revokeKids = useCallback(() => {
         for (const url of kidsUrls.current.values()) URL.revokeObjectURL(url);
@@ -199,6 +201,8 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     // 卡片里的文件和子文件夹也能拖到画布：复用置物架的指针拖拽，松手时在落点补一个 drop 事件。
     const dragFile = (event: React.PointerEvent, item: { name: string; kind?: ShelfKind; path?: string }) => {
         if (event.button !== 0) return;
+        // 拦住宿主的节点拖动，卡片里的条目只负责把文件拖出去。
+        event.stopPropagation();
         const entry = kids?.entries.find((candidate) => candidate.name === item.name);
         const handle = current ?? root.current;
         const resolve = handle ? () => handle.getFileHandle(item.name).then((fileHandle) => fileHandle.getFile()) : undefined;
@@ -207,6 +211,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
 
     const dragFolder = (folder: { name: string; handle?: FileSystemDirectoryHandle; path?: string }) => (event: React.PointerEvent) => {
         if (event.button !== 0) return;
+        event.stopPropagation();
         drag.startFolder(event, folder.name, async () => folder.handle ?? null, folder.path);
     };
 
@@ -576,7 +581,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
             ? <FolderStatus state={preview.state} onAuthorize={preview.authorize} onRebind={rebind} onRetry={preview.refresh} />
             : preview.state.count === 0
                 ? <p className="wd-empty">空文件夹 · 拖文件到这里</p>
-                : <div className="wd-folder-grid">
+                : <div className="wd-folder-grid" onMouseDown={stopNodeDrag}>
                     {shownItems.map((item) => item.kind === "folder"
                         ? <button type="button" key={item.key} className="wd-folder-thumb wd-folder-thumb-tile" title={`双击打开 ${item.name}`} onPointerDown={dragFolder({ name: item.name, path: item.path })} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => { event.stopPropagation(); void enterFolder(item); }}><FolderIcon size={15} /><span>{item.name}</span></button>
                         : item.kind === "image" && item.url
@@ -584,7 +589,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                             : <div key={item.key} className="wd-folder-thumb wd-folder-thumb-tile" onPointerDown={(event) => dragFile(event, item)}><KindIcon kind={item.kind} /><span>{item.name}</span></div>)}
                     {moreCount > 0 ? <div className="wd-folder-thumb wd-folder-thumb-more">+{moreCount}</div> : null}
                 </div>)
-            : <div className="wd-folder-body">
+            : <div className="wd-folder-body" onMouseDown={stopNodeDrag}>
                 {stack.length ? <div className="wd-crumbs">
                     <button type="button" className="wd-crumb" onClick={() => goBack(1)}>{meta?.name || "根目录"}</button>
                     {stack.slice(1).map((item, index) => <span key={`${item.name}-${index}`} className="wd-crumb-wrap">
