@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AudioLines, ChevronRight, File as FileIcon, FileText, Folder as FolderIcon, FolderOpen, FolderOutput, LayoutGrid, List, Maximize2, Minimize2, RotateCw, ShieldCheck, Upload, Video } from "lucide-react";
 import type { CanvasNodeContext, CanvasNodeDefinition } from "@infinite-canvas/plugin-sdk";
 import { directoryPicker, formatSize, kindOf, listChildren, listPreview, permission, type ShelfKind } from "../shelf/model";
-import { listPath, pathFileUrl, hasFolderBridge } from "../file/path-source";
+import { copyPathFolderInto, hasFolderBridge, listPath, pathFileUrl, pickFolderPath, writePathFiles } from "../file/path-source";
 import { FOLDER_NODE, FOLDER_SIZE, copyFolderInto, findFolderId, folderMeta, registerFolder, rememberFolder, resolveHandle, writeFiles, type FolderMeta } from "./model";
 
 type Entry = { name: string; kind: ShelfKind; size: number; path?: string };
 type LoadStatus = "loading" | "ready" | "auth" | "missing" | "error";
-type PreviewItem = { key: string; name: string; kind: "folder" | ShelfKind; url?: string };
+type PreviewItem = { key: string; name: string; kind: "folder" | ShelfKind; url?: string; path?: string };
 type PreviewState = { status: LoadStatus; message?: string; count: number; items: PreviewItem[] };
 type StackItem = { name: string; handle?: FileSystemDirectoryHandle; path?: string };
 type KidsState = { status: LoadStatus; message?: string; folders: { name: string; handle?: FileSystemDirectoryHandle; path?: string }[]; entries: Entry[]; urls: Map<string, string> };
@@ -37,6 +37,7 @@ function usePreview(meta: FolderMeta) {
                     name: entry.name,
                     kind: entry.kind === "folder" ? "folder" : entry.kind === "other" ? "file" : entry.kind,
                     url: entry.url,
+                    path: entry.path,
                 }));
                 revoke();
                 setState({ status: "ready", count: rows.length, items });
@@ -210,6 +211,38 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         }
     };
 
+    // 目录里有图片默认网格，没有图片默认详情；用户手动切换过视图后不再自动改。
+    const applyDefaultView = (entries: { kind: ShelfKind }[]) => {
+        if (ctx.node.metadata?.view) return;
+        setView(entries.some((entry) => entry.kind === "image") ? "grid" : "list");
+    };
+
+    // 收起态双击子文件夹：直接进入并展开卡片，而不是只把卡片放大。
+    const expandTo = (items: StackItem[]) => {
+        setOpen(true);
+        ctx.updateMetadata({ expanded: true });
+        ctx.updateNode({ width: 560, height: 460 });
+        setStack(items);
+        setBack(false);
+        setRevision((value) => value + 1);
+    };
+
+    const enterFolder = async (folder: { name: string; path?: string }) => {
+        if (open || !meta) return;
+        if (meta.path) {
+            if (folder.path) expandTo([{ name: meta.name || "根目录", path: meta.path }, { name: folder.name, path: folder.path }]);
+            return;
+        }
+        const resolved = await resolveHandle(meta.folderId, meta.mode, true);
+        if (!resolved.ok) { ctx.updateMetadata({ lastError: "需要文件夹的读取授权" }); return; }
+        try {
+            const handle = await resolved.handle.getDirectoryHandle(folder.name);
+            expandTo([{ name: meta.name || "根目录", handle: resolved.handle }, { name: folder.name, handle }]);
+        } catch (cause) {
+            ctx.updateMetadata({ lastError: cause instanceof Error ? cause.message : String(cause) });
+        }
+    };
+
     // 展开态：列当前目录（含子文件夹）；用 token 丢弃过期结果，URL 在替换与卸载时回收。
     useEffect(() => {
         if (!open || !meta) return;
@@ -238,6 +271,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                         })),
                         urls,
                     });
+                    applyDefaultView(rows.filter((entry) => entry.kind !== "folder"));
                     setNavigating(false);
                     setPage((value) => value + 1);
                 } catch (error) {
@@ -274,6 +308,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                     entries: children.files.map((file) => ({ name: file.name, kind: file.kind, size: file.size })),
                     urls,
                 });
+                applyDefaultView(children.files);
                 setNavigating(false);
                 setPage((value) => value + 1);
             } catch (error) {
@@ -318,13 +353,24 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
 
     // 写盘入口：卡片上的图标选择文件、以及拖入（OS 文件或画布节点）都走这里。
     const store = async (files: File[]) => {
-        if (!meta || meta.path || meta.mode !== "readwrite") {
-            ctx.updateMetadata({ lastError: meta?.path ? "链接文件夹是只读的" : "这个文件夹是只读的，需要在置物架里以读写方式添加" });
+        if (!meta || !files.length) return;
+        if (!meta.path && meta.mode !== "readwrite") {
+            ctx.updateMetadata({ lastError: "这个文件夹是只读的，需要在置物架里以读写方式添加" });
             return;
         }
-        if (!files.length) return;
         setBusy(true);
         try {
+            if (meta.path) {
+                // 链接文件夹按本机路径直写，桌面端不需要任何授权。
+                const linked = await writePathFiles(meta.path, files);
+                ctx.updateMetadata({ lastError: linked.failed.length ? `有 ${linked.failed.length} 个文件写入失败` : undefined });
+                setNotice(`已放入 ${linked.names.length} 个文件`);
+                window.clearTimeout(noticeTimer.current);
+                noticeTimer.current = window.setTimeout(() => setNotice(""), 2500);
+                if (open) setRevision((value) => value + 1);
+                else void preview.refresh();
+                return;
+            }
             const result = await saveIntoFolder(meta, files);
             ctx.updateMetadata({ lastError: result.failed.length ? `有 ${result.failed.length} 个文件写入失败` : undefined });
             if (open) setRevision((value) => value + 1);
@@ -336,13 +382,14 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         }
     };
 
-    // 统一拖入管线写完后广播，卡片据此刷新预览与列表。
+    // 统一拖入管线写完后广播，卡片据此刷新预览与列表（路径卡片按 path 匹配）。
     useEffect(() => {
         const folderId = meta?.folderId;
-        if (!folderId) return;
+        const path = meta?.path;
+        if (!folderId && !path) return;
         const onChanged = (event: Event) => {
-            const detail = (event as CustomEvent<{ folderId?: string; error?: string }>).detail;
-            if (detail?.folderId !== folderId) return;
+            const detail = (event as CustomEvent<{ folderId?: string; path?: string; error?: string }>).detail;
+            if (path ? detail?.path !== path : detail?.folderId !== folderId) return;
             if (detail.error) { ctx.updateMetadata({ lastError: detail.error }); return; }
             ctx.updateMetadata({ lastError: undefined });
             setReceive(true);
@@ -351,7 +398,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         };
         window.addEventListener("workdesk:folder-changed", onChanged);
         return () => window.removeEventListener("workdesk:folder-changed", onChanged);
-    }, [ctx, meta?.folderId, open, preview.refresh]);
+    }, [ctx, meta?.folderId, meta?.path, open, preview.refresh]);
 
     // 拖入瞬间先抖一下卡片，写盘结果再由 folder-changed 驱动。
     useEffect(() => {
@@ -368,17 +415,24 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     // 导出：选一个本机目录，在里面新建同名文件夹，再把卡片目录的内容（含子目录）复制进去。
     const exportTo = async () => {
         if (!meta || exporting) return;
-        if (meta.path) {
-            ctx.updateMetadata({ lastError: "链接文件夹暂不支持导出" });
-            return;
-        }
-        const pick = directoryPicker();
-        if (!pick) {
-            ctx.updateMetadata({ lastError: "当前浏览器不支持选择本机文件夹，请使用 Chrome" });
-            return;
-        }
         setExporting(true);
         try {
+            if (meta.path) {
+                // 链接文件夹同样走本机路径复制，不需要授权。
+                const destination = await pickFolderPath();
+                if (!destination) return;
+                await copyPathFolderInto(meta.path, destination.path, meta.name || destination.name);
+                ctx.updateMetadata({ lastError: undefined });
+                setNotice(`已导出到 ${destination.path}`);
+                window.clearTimeout(noticeTimer.current);
+                noticeTimer.current = window.setTimeout(() => setNotice(""), 3000);
+                return;
+            }
+            const pick = directoryPicker();
+            if (!pick) {
+                ctx.updateMetadata({ lastError: "当前浏览器不支持选择本机文件夹，请使用 Chrome" });
+                return;
+            }
             const destination = await pick({ mode: "readwrite", id: "workdesk-folder-export" });
             const resolved = await resolveHandle(meta.folderId, "read", true);
             if (!resolved.ok) throw new Error(resolved.reason === "missing" ? "文件夹已失效，请重新添加文件夹卡片" : "需要文件夹的读取授权");
@@ -425,8 +479,9 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     const openFolder = (folder: { name: string; handle?: FileSystemDirectoryHandle; path?: string }) => {
         if (meta?.path) {
             if (!folder.path) return;
+            const base = stack.length ? stack : [{ name: meta.name || "根目录", path: meta.path }];
             setBack(false);
-            setStack([...stack, { name: folder.name, path: folder.path }]);
+            setStack([...base, { name: folder.name, path: folder.path }]);
             return;
         }
         if (!folder.handle) return;
@@ -466,7 +521,12 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         data-dragging={dragging ? "true" : "false"}
         data-open={open ? "true" : "false"}
         data-receive={receive ? "true" : "false"}
-        onDoubleClick={(event) => { event.stopPropagation(); toggleOpen(); }}
+        onDoubleClick={(event) => {
+            // 双击子文件夹/文件/面包屑是导航，不放大卡片。
+            if ((event.target as HTMLElement).closest(".wd-tile, .wd-row, .wd-dir-row, .wd-crumb")) return;
+            event.stopPropagation();
+            toggleOpen();
+        }}
         onDragOver={(event) => {
             if (meta?.path || meta?.mode !== "readwrite") return;
             event.preventDefault();
@@ -486,8 +546,8 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                 event.target.value = "";
                 void store(files);
             }} />
-            <button type="button" className="wd-icon-btn" title="放入文件" aria-label="放入文件" disabled={busy || Boolean(meta?.path) || meta?.mode !== "readwrite"} onClick={(event) => { event.stopPropagation(); input.current?.click(); }}><Upload size={13} /></button>
-            <button type="button" className="wd-icon-btn" title="导出到文件夹" aria-label="导出到文件夹" disabled={exporting || !meta || Boolean(meta?.path)} onClick={(event) => { event.stopPropagation(); void exportTo(); }}><FolderOutput size={13} /></button>
+            <button type="button" className="wd-icon-btn" title="放入文件" aria-label="放入文件" disabled={busy || (!meta?.path && meta?.mode !== "readwrite")} onClick={(event) => { event.stopPropagation(); input.current?.click(); }}><Upload size={13} /></button>
+            <button type="button" className="wd-icon-btn" title="导出到文件夹" aria-label="导出到文件夹" disabled={exporting || !meta} onClick={(event) => { event.stopPropagation(); void exportTo(); }}><FolderOutput size={13} /></button>
             <button type="button" className="wd-icon-btn" title={open ? "收起文件夹" : "展开文件夹"} aria-label={open ? "收起文件夹" : "展开文件夹"} onClick={(event) => { event.stopPropagation(); toggleOpen(); }}>{open ? <Minimize2 size={13} /> : <Maximize2 size={13} />}</button>
             {open ? <button type="button" className="wd-icon-btn" title="切换网格/详情" aria-label="切换网格/详情" onClick={(event) => { event.stopPropagation(); toggleView(); }}>{view === "grid" ? <List size={13} /> : <LayoutGrid size={13} />}</button> : null}
         </div>
@@ -497,7 +557,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                 ? <p className="wd-empty">空文件夹 · 拖文件到这里</p>
                 : <div className="wd-folder-grid">
                     {shownItems.map((item) => item.kind === "folder"
-                        ? <div key={item.key} className="wd-folder-thumb wd-folder-thumb-tile"><FolderIcon size={15} /><span>{item.name}</span></div>
+                        ? <button type="button" key={item.key} className="wd-folder-thumb wd-folder-thumb-tile" title={`双击打开 ${item.name}`} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => { event.stopPropagation(); void enterFolder(item); }}><FolderIcon size={15} /><span>{item.name}</span></button>
                         : item.kind === "image" && item.url
                             ? <img key={item.key} src={item.url} alt={item.name} className="wd-folder-thumb" loading="lazy" />
                             : <div key={item.key} className="wd-folder-thumb wd-folder-thumb-tile"><KindIcon kind={item.kind} /><span>{item.name}</span></div>)}
@@ -515,24 +575,24 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                     <div key={`${stack.length}:${page}`} className="wd-folder-page" data-back={back ? "true" : "false"} data-navigating={navigating ? "true" : "false"}>
                     {kids?.status !== "ready" ? <FolderStatus state={kids ?? { status: "loading" }} onAuthorize={authorize} onRebind={rebind} onRetry={() => setRevision((value) => value + 1)} /> : empty ? <p className="wd-empty">这个文件夹还是空的。拖文件到卡片上就能存进去。</p> : view === "grid" ? (
                         <div className="wd-folder-grid-view" style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}>
-                            {folders.map((folder) => <button type="button" key={`dir-${folder.name}`} className="wd-tile" data-kind="folder" onClick={() => openFolder(folder)} title={folder.name}>
+                            {folders.map((folder) => <button type="button" key={`dir-${folder.name}`} className="wd-tile" data-kind="folder" onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => { event.stopPropagation(); openFolder(folder); }} title={folder.name}>
                                 <span className="wd-tile-icon"><FolderIcon size={20} /></span>
                                 <span className="wd-tile-name">{folder.name}</span>
                                 <span className="wd-tile-size">文件夹</span>
                             </button>)}
-                            {entries.map((entry, index) => <button type="button" key={`${entry.name}-${index}`} className="wd-tile" onClick={() => openFile(entry.name)} title={entry.name}>
+                            {entries.map((entry, index) => <button type="button" key={`${entry.name}-${index}`} className="wd-tile" onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => { event.stopPropagation(); openFile(entry.name); }} title={entry.name}>
                                 {entry.kind === "image" && kids.urls.get(entry.name) ? <img src={kids.urls.get(entry.name)} alt="" className="wd-tile-thumb" loading="lazy" /> : <span className="wd-tile-icon"><KindIcon kind={entry.kind} /></span>}
                                 <span className="wd-tile-name">{entry.name}</span>
                                 <span className="wd-tile-size">{formatSize(entry.size)}</span>
                             </button>)}
                         </div>
                     ) : <>
-                        {!!folders.length && <div className="wd-dir-list">{folders.map((folder) => <button type="button" key={folder.name} className="wd-dir-row" onClick={() => openFolder(folder)} title="打开这个子文件夹">
+                        {!!folders.length && <div className="wd-dir-list">{folders.map((folder) => <button type="button" key={folder.name} className="wd-dir-row" onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => { event.stopPropagation(); openFolder(folder); }} title="打开这个子文件夹">
                             <FolderIcon size={15} />
                             <span className="wd-row-name">{folder.name}</span>
                             <ChevronRight size={13} />
                         </button>)}</div>}
-                        {!!entries.length && <div className="wd-rows">{entries.map((entry, index) => <button type="button" key={`${entry.name}-${index}`} className="wd-row" onClick={() => openFile(entry.name)}>
+                        {!!entries.length && <div className="wd-rows">{entries.map((entry, index) => <button type="button" key={`${entry.name}-${index}`} className="wd-row" onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => { event.stopPropagation(); openFile(entry.name); }}>
                             <KindIcon kind={entry.kind} />
                             <span className="wd-row-name" title={entry.name}>{entry.name}</span>
                             <span className="wd-row-size">{formatSize(entry.size)}</span>

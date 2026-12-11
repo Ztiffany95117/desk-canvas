@@ -124,9 +124,9 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
                         try {
                             if (files.length === 0) throw new Error("没有可写入的文件");
                             await writePathFiles(folder.path, files);
-                            window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId: folder.folderId } }));
+                            window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId: folder.folderId, path: folder.path } }));
                         } catch (pathError) {
-                            window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId: folder.folderId, error: pathError instanceof Error ? pathError.message : String(pathError) } }));
+                            window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId: folder.folderId, path: folder.path, error: pathError instanceof Error ? pathError.message : String(pathError) } }));
                         }
                         return;
                     }
@@ -206,7 +206,7 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
                 window.dispatchEvent(new CustomEvent(CANVAS_FILES_RESULT_EVENT, { detail: { ok: false, error: "这个文件夹是只读的，无法写入" } }));
                 return;
             }
-            const changed = () => window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId: folder.folderId } }));
+            const changed = () => window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId: folder.folderId, path: folder.path } }));
             void (async () => {
                 const nodes = detail?.nodes ?? [];
                 const files = [...(detail?.files ?? [])];

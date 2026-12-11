@@ -8,6 +8,8 @@ const TOOL_KEYS: Record<string, AnnotationTool> = { v: "select", p: "pen", a: "a
 type Point = { x: number; y: number };
 
 function normalize(item: Annotation): Annotation {
+    // 直线/箭头保留带符号的 w/h：方向由起点指向终点，不能折成正数。
+    if (item.type === "line" || item.type === "arrow") return item;
     if (item.w >= 0 && item.h >= 0) return item;
     return { ...item, x: item.w < 0 ? item.x + item.w : item.x, y: item.h < 0 ? item.y + item.h : item.y, w: Math.abs(item.w), h: Math.abs(item.h) };
 }
@@ -44,6 +46,17 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
         const timer = setTimeout(() => { editorRef.current?.focus(); editorRef.current?.select(); }, 0);
         return () => clearTimeout(timer);
     }, [editing]);
+
+    // 点击批注以外的区域取消选中：覆盖层在选装态下 pointer-events 为 none，收不到画布上的点击。
+    useEffect(() => {
+        const onDown = (event: PointerEvent) => {
+            if (!annotationState().selectedId) return;
+            if ((event.target as Element | null)?.closest?.("[data-anno-item]")) return;
+            setAnnotationState({ selectedId: null });
+        };
+        window.addEventListener("pointerdown", onDown, true);
+        return () => window.removeEventListener("pointerdown", onDown, true);
+    }, []);
 
     const commitText = () => {
         if (committing.current) return;
@@ -213,6 +226,8 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
             setDraft(null);
             if (current && (Math.abs(current.w) > 2 || Math.abs(current.h) > 2)) {
                 addAnnotation(normalize(current));
+                // 画完立刻切回选择工具，新图形直接带端点手柄可调方向。
+                setAnnotationState({ tool: "select" });
                 saveAnnotations(ctx);
             }
         });
@@ -228,6 +243,31 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
             const point = world(moveEvent);
             updateAnnotation(item.id, { x: item.x + point.x - from.x, y: item.y + point.y - from.y });
         }, () => saveAnnotations(ctx));
+    };
+
+    // 选中直线/箭头后露出的端点手柄：拖动起点或终点改方向，箭头始终指向终点。
+    const startHandle = (event: React.PointerEvent<SVGElement>, item: Annotation, end: "start" | "end") => {
+        if (event.button !== 0) return;
+        if (annotationState().tool !== "select") return;
+        event.stopPropagation();
+        setAnnotationState({ selectedId: item.id });
+        const endX = item.x + item.w;
+        const endY = item.y + item.h;
+        track((moveEvent) => {
+            const point = world(moveEvent);
+            if (end === "end") updateAnnotation(item.id, { w: point.x - item.x, h: point.y - item.y });
+            else updateAnnotation(item.id, { x: point.x, y: point.y, w: endX - point.x, h: endY - point.y });
+        }, () => saveAnnotations(ctx));
+    };
+
+    const handles = (item: Annotation) => {
+        const endX = item.x + item.w;
+        const endY = item.y + item.h;
+        const style = { pointerEvents: "auto" as const, cursor: "crosshair" };
+        return <g key={`${item.id}-handles`}>
+            <circle cx={item.x} cy={item.y} r={6 / k} fill="#0b0b0d" stroke={item.color} strokeWidth={1.5} style={style} onPointerDown={(event) => startHandle(event, item, "start")} />
+            <circle cx={endX} cy={endY} r={6 / k} fill={item.color} stroke="#0b0b0d" strokeWidth={1.5} style={style} onPointerDown={(event) => startHandle(event, item, "end")} />
+        </g>;
     };
 
     const editText = (item: Annotation) => {
@@ -247,7 +287,7 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
             const radius = 11 / k;
             return { x: item.x - radius, y: item.y - radius, w: radius * 2, h: radius * 2 };
         }
-        return { x: item.x, y: item.y, w: Math.max(item.w, 2 / k), h: Math.max(item.h, 2 / k) };
+        return { x: Math.min(item.x, item.x + item.w), y: Math.min(item.y, item.y + item.h), w: Math.max(Math.abs(item.w), 2 / k), h: Math.max(Math.abs(item.h), 2 / k) };
     };
 
     /** 选中后给一个直观的删除按钮，避免用户找不到删除方式。 */
@@ -261,7 +301,7 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
 
     const shape = (item: Annotation, selected: boolean) => {
         const box = bounds(item);
-        const props = { onPointerDown: (event: React.PointerEvent<SVGElement>) => startMove(event, item), style: { pointerEvents: "auto" as const, cursor: state.tool === "select" ? "move" : "crosshair" } };
+        const props = { "data-anno-item": item.id, onPointerDown: (event: React.PointerEvent<SVGElement>) => startMove(event, item), style: { pointerEvents: "auto" as const, cursor: state.tool === "select" ? "move" : "crosshair" } };
         const stroke = { stroke: item.color, strokeWidth: item.width, fill: "none", vectorEffect: "non-scaling-stroke" as const };
         const hit = { stroke: "transparent", strokeWidth: 14, fill: "none", vectorEffect: "non-scaling-stroke" as const };
         const outline = selected ? <rect x={box.x} y={box.y} width={box.w} height={box.h} stroke={item.color} strokeDasharray="4 3" fill="none" vectorEffect="non-scaling-stroke" /> : null;
@@ -325,7 +365,11 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
 
     return <svg ref={svgRef} style={{ position: "absolute", overflow: "visible", left: -SPAN, top: -SPAN, width: SPAN * 2, height: SPAN * 2, pointerEvents: state.tool === "select" ? "none" : "auto", cursor: state.tool === "select" ? undefined : "crosshair" }} onPointerDown={startDraw}>
         <g transform={`translate(${SPAN}, ${SPAN})`}>
-            {state.items.filter((item) => item.id !== editing?.id).map((item) => [shape(item, item.id === state.selectedId), item.id === state.selectedId ? removeBadge(item) : null])}
+            {state.items.filter((item) => item.id !== editing?.id).map((item) => [
+                shape(item, item.id === state.selectedId),
+                item.id === state.selectedId && (item.type === "line" || item.type === "arrow") ? handles(item) : null,
+                item.id === state.selectedId ? removeBadge(item) : null,
+            ])}
             {draft ? shape(normalize(draft), false) : null}
             {editing ? <foreignObject x={editing.x} y={editing.y} width={240 / k} height={72 / k} style={{ overflow: "visible" }}>
                 <textarea ref={editorRef} value={editing.text} placeholder="输入文字" onChange={(event) => setEditing((current) => current ? { ...current, text: event.target.value } : current)}

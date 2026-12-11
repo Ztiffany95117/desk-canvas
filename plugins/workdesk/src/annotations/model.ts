@@ -79,7 +79,10 @@ export function clearAnnotations() {
 
 export async function loadAnnotations(ctx: PluginContext, projectId: string) {
     const stored = await ctx.projectData.read<{ items: Annotation[] }>(DOMAIN);
-    setAnnotationState({ projectId, items: stored?.value?.items ?? [], selectedId: null, status: "idle" });
+    const items = stored?.value?.items ?? [];
+    // 写入后宿主会刷新上下文并重挂覆盖层，选中状态要跟着解析结果保留，否则刚选中的箭头手柄会立刻消失。
+    const keep = items.some((item) => item.id === state.selectedId);
+    setAnnotationState({ projectId, items, selectedId: keep ? state.selectedId : null, status: "idle" });
 }
 
 let saving = false;
