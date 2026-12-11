@@ -82,6 +82,18 @@ function probePort(port) {
     });
 }
 
+// 刚关闭的实例会把端口留在 TIME_WAIT，立刻重启时 bind 会失败；多试几次能保住原来的端口，
+// 渲染进程的 IndexedDB / localStorage 按 origin 隔离，端口一变这些本地状态就全丢了。
+async function reusePort(port) {
+    if (!port) return 0;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+        const actual = await probePort(port);
+        if (actual) return actual;
+        await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+    return 0;
+}
+
 let host;
 let window;
 let island;
@@ -90,7 +102,7 @@ let stopping = false;
 let quitting = false;
 let startupError;
 let origin;
-let state = { bounds: null, widgets: ["time", "weather", "shelf", "clipboard", "calc"], city: "上海", clipboardPaused: false, workspacePath: null };
+let state = { bounds: null, widgets: ["time", "weather", "shelf", "clipboard", "calc"], city: "上海", clipboardPaused: false, workspacePath: null, serverPort: 0 };
 let launchDataDir;
 let history;
 let islandPanel = null;
@@ -998,7 +1010,8 @@ void app.whenReady().then(async () => {
         }
         args.push("--data-dir", dataDir);
     }
-    const port = values.port ?? ((await probePort(DEFAULT_PORT)) || (await probePort(0)));
+    const preferred = values.port ? await reusePort(values.port) : state.serverPort ? await reusePort(state.serverPort) : 0;
+    const port = preferred || (await reusePort(DEFAULT_PORT)) || (await probePort(0));
     args.push("--port", String(port));
     if (values["skip-plugins"]) args.push("--skip-plugins");
     const require = createRequire(import.meta.url);
@@ -1025,6 +1038,12 @@ void app.whenReady().then(async () => {
                 INVALID_PORT: "端口必须是 1 到 65535 之间的整数。",
             }[message.code];
         } else if (!window && message.type === "ready" && /^http:\/\/127\.0\.0\.1:\d+$/.test(message.url)) {
+            // 记住实际端口：渲染进程的 IndexedDB 按 origin 隔离，端口每次都变会让插件缓存、提示词缓存全部丢失。
+            const actualPort = Number(new URL(message.url).port);
+            if (actualPort && state.serverPort !== actualPort) {
+                state.serverPort = actualPort;
+                writeState();
+            }
             void openWorkbench(message.url).catch(() => {
                 if (!stopping) { dialog.showErrorBox("无法打开无限画布", "工作台页面未能加载，请重新启动。"); app.quit(); }
             });
