@@ -32,7 +32,7 @@ export const canvasThemes = {
     },
     dark: {
         canvas: {
-            background: "var(--canvas-canvas-background, #181715)",
+            background: "var(--canvas-canvas-background, #121110)",
             dot: "var(--canvas-canvas-dot, rgba(245,245,244,.24))",
             line: "var(--canvas-canvas-line, rgba(245,245,244,.10))",
             selectionStroke: "var(--canvas-canvas-selectionStroke, #fafaf9)",
