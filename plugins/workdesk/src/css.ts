@@ -97,7 +97,9 @@ export const workdeskCss = `
 .wd-folder-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; }
 .wd-folder-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; flex: 1 1 auto; min-height: 0; align-content: start; }
 .wd-folder-thumb { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--muted); }
-.wd-folder-thumb-empty { border: 1px dashed var(--border); background: transparent; }
+.wd-folder-thumb-tile, .wd-folder-thumb-more { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 3px; color: var(--muted-foreground); font-size: 9px; line-height: 1.2; text-align: center; overflow: hidden; }
+.wd-folder-thumb-tile span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.wd-folder-thumb-more { font-size: 11px; font-weight: 600; }
 .wd-folder-foot { display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: space-between; color: var(--muted-foreground); font-size: 11px; }
 .wd-folder-error { color: #ef4444; }
 .wd-folder-tip { display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; flex: 1 1 auto; padding: 10px; color: var(--muted-foreground); font-size: 12px; text-align: center; }
@@ -130,7 +132,8 @@ export const workdeskCss = `
 .wd-dir-list { display: flex; flex-direction: column; gap: 2px; padding: 0 2px 6px; }
 .wd-dir-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--foreground); cursor: pointer; font-size: 12px; text-align: left; }
 .wd-dir-row:hover { background: var(--accent); }
-.wd-folder-grid-view { display: grid; gap: 6px; padding: 2px 2px 8px; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); align-content: start; }
+.wd-folder-grid-view { display: grid; gap: 6px; padding: 2px 2px 8px; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); align-content: start; }
+.wd-folder-grid-view .wd-tile-icon, .wd-folder-grid-view .wd-tile-thumb { max-height: 170px; }
 .wd-tile { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; width: 100%; min-width: 0; padding: 4px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--foreground); cursor: pointer; overflow: hidden; }
 .wd-tile:hover { background: var(--accent); border-color: var(--border); }
 .wd-tile-thumb { width: 100%; aspect-ratio: 4 / 3; height: auto; object-fit: cover; border-radius: 6px; }

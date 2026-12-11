@@ -7,13 +7,14 @@ import { FOLDER_NODE, FOLDER_SIZE, copyFolderInto, findFolderId, folderMeta, reg
 
 type Entry = { name: string; kind: ShelfKind; size: number; path?: string };
 type LoadStatus = "loading" | "ready" | "auth" | "missing" | "error";
-type PreviewState = { status: LoadStatus; message?: string; count: number; previews: string[] };
+type PreviewItem = { key: string; name: string; kind: "folder" | ShelfKind; url?: string };
+type PreviewState = { status: LoadStatus; message?: string; count: number; items: PreviewItem[] };
 type StackItem = { name: string; handle?: FileSystemDirectoryHandle; path?: string };
 type KidsState = { status: LoadStatus; message?: string; folders: { name: string; handle?: FileSystemDirectoryHandle; path?: string }[]; entries: Entry[]; urls: Map<string, string> };
 
-// 收起态只读 9 张缩略图，不为了统计整目录去 getFile；展开后才有完整列表。
+// 收起态只铺 9 格：子文件夹排前面，图片给缩略图，其它文件给图标，不为了统计去 getFile。
 function usePreview(meta: FolderMeta) {
-    const [state, setState] = useState<PreviewState>({ status: "loading", count: 0, previews: [] });
+    const [state, setState] = useState<PreviewState>({ status: "loading", count: 0, items: [] });
     const urls = useRef<string[]>([]);
     const generation = useRef(0);
 
@@ -29,19 +30,25 @@ function usePreview(meta: FolderMeta) {
             try {
                 const rows = await listPath(meta.path);
                 if (token !== generation.current) return;
+                const folders = rows.filter((entry) => entry.kind === "folder");
                 const files = rows.filter((entry) => entry.kind !== "folder");
-                const previews = files.filter((entry) => entry.kind === "image" && entry.url).slice(0, 9).map((entry) => entry.url!);
+                const items = [...folders, ...files].slice(0, 9).map((entry): PreviewItem => ({
+                    key: entry.path ?? entry.name,
+                    name: entry.name,
+                    kind: entry.kind === "folder" ? "folder" : entry.kind === "other" ? "file" : entry.kind,
+                    url: entry.url,
+                }));
                 revoke();
-                setState({ status: "ready", count: files.length, previews });
+                setState({ status: "ready", count: rows.length, items });
             } catch (error) {
                 if (token !== generation.current) return;
                 revoke();
-                setState({ status: "error", message: error instanceof Error ? error.message : String(error), count: 0, previews: [] });
+                setState({ status: "error", message: error instanceof Error ? error.message : String(error), count: 0, items: [] });
             }
             return;
         }
         if (!meta.folderId) {
-            if (token === generation.current) setState({ status: "missing", count: 0, previews: [] });
+            if (token === generation.current) setState({ status: "missing", count: 0, items: [] });
             return;
         }
         setState((current) => ({ ...current, status: "loading" }));
@@ -49,20 +56,25 @@ function usePreview(meta: FolderMeta) {
         if (token !== generation.current) return;
         if (!resolved.ok) {
             revoke();
-            setState({ status: resolved.reason, count: 0, previews: [] });
+            setState({ status: resolved.reason, count: 0, items: [] });
             return;
         }
         try {
             const preview = await listPreview(resolved.handle);
             if (token !== generation.current) return;
-            const previews = preview.images.map((file) => URL.createObjectURL(file));
+            const next: string[] = [];
+            const items = preview.items.map((entry): PreviewItem => {
+                const url = entry.file ? URL.createObjectURL(entry.file) : undefined;
+                if (url) next.push(url);
+                return { key: entry.name, name: entry.name, kind: entry.kind, url };
+            });
             revoke();
-            urls.current = previews;
-            setState({ status: "ready", count: preview.count, previews });
+            urls.current = next;
+            setState({ status: "ready", count: preview.count, items });
         } catch (error) {
             if (token !== generation.current) return;
             revoke();
-            setState({ status: "error", message: error instanceof Error ? error.message : String(error), count: 0, previews: [] });
+            setState({ status: "error", message: error instanceof Error ? error.message : String(error), count: 0, items: [] });
         }
     }, [meta.folderId, meta.mode, meta.path, revoke]);
 
@@ -187,7 +199,8 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         setOpen(next);
         ctx.updateMetadata({ expanded: next });
         ctx.updateNode({ width: next ? 560 : FOLDER_SIZE.width, height: next ? 460 : FOLDER_SIZE.height });
-        if (!next) {
+        if (next) setRevision((value) => value + 1);
+        else {
             setStack([]);
             setKids(null);
             revokeKids();
@@ -437,6 +450,12 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     const folders = kids?.folders ?? [];
     const entries = kids?.entries ?? [];
     const empty = !folders.length && !entries.length;
+    // 收起态最多 9 格，超出留一格显示 +N。
+    const shownItems = preview.state.count > preview.state.items.length ? preview.state.items.slice(0, 8) : preview.state.items;
+    const moreCount = preview.state.count - shownItems.length;
+    // 展开态按数量选列数：少量条目铺满卡片，多了再退回自适应网格。
+    const total = folders.length + entries.length;
+    const columns = total === 1 ? 1 : total <= 4 ? 2 : total <= 9 ? 3 : 0;
 
     return <div
         className="wd-folder-card"
@@ -477,8 +496,12 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
             : preview.state.count === 0
                 ? <p className="wd-empty">空文件夹 · 拖文件到这里</p>
                 : <div className="wd-folder-grid">
-                    {preview.state.previews.map((url, index) => <img key={url} src={url} alt="" className="wd-folder-thumb" loading="lazy" data-index={index} />)}
-                    {Array.from({ length: Math.max(0, 9 - preview.state.previews.length) }).map((_, index) => <div key={`empty-${index}`} className="wd-folder-thumb wd-folder-thumb-empty" />)}
+                    {shownItems.map((item) => item.kind === "folder"
+                        ? <div key={item.key} className="wd-folder-thumb wd-folder-thumb-tile"><FolderIcon size={15} /><span>{item.name}</span></div>
+                        : item.url
+                            ? <img key={item.key} src={item.url} alt={item.name} className="wd-folder-thumb" loading="lazy" />
+                            : <div key={item.key} className="wd-folder-thumb wd-folder-thumb-tile"><KindIcon kind={item.kind} /><span>{item.name}</span></div>)}
+                    {moreCount > 0 ? <div className="wd-folder-thumb wd-folder-thumb-more">+{moreCount}</div> : null}
                 </div>)
             : <div className="wd-folder-body">
                 {stack.length ? <div className="wd-crumbs">
@@ -491,7 +514,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                 <div className="wd-scroll">
                     <div key={`${stack.length}:${page}`} className="wd-folder-page" data-back={back ? "true" : "false"} data-navigating={navigating ? "true" : "false"}>
                     {kids?.status !== "ready" ? <FolderStatus state={kids ?? { status: "loading" }} onAuthorize={authorize} onRebind={rebind} onRetry={() => setRevision((value) => value + 1)} /> : empty ? <p className="wd-empty">这个文件夹还是空的。拖文件到卡片上就能存进去。</p> : view === "grid" ? (
-                        <div className="wd-folder-grid-view">
+                        <div className="wd-folder-grid-view" style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}>
                             {folders.map((folder) => <button type="button" key={`dir-${folder.name}`} className="wd-tile" data-kind="folder" onClick={() => openFolder(folder)} title={folder.name}>
                                 <span className="wd-tile-icon"><FolderIcon size={20} /></span>
                                 <span className="wd-tile-name">{folder.name}</span>

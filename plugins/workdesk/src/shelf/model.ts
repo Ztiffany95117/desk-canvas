@@ -137,23 +137,29 @@ export async function listFileHandles(handle: FileSystemDirectoryHandle, limit =
     return handles;
 }
 
-// 收起态只需要几张缩略图：统计文件数但不逐个读，只为前 limit 张图片取 File。
-export async function listPreview(handle: FileSystemDirectoryHandle, limit = 9): Promise<{ count: number; images: File[] }> {
-    const picks: FileSystemFileHandle[] = [];
-    let count = 0;
+export type PreviewItem = { name: string; kind: ShelfKind | "folder"; file?: File };
+
+// 收起态要能看出子文件夹和非图片文件：只读名字，不为图片以外的东西 getFile。
+export async function listPreview(handle: FileSystemDirectoryHandle, limit = 9): Promise<{ count: number; items: PreviewItem[] }> {
+    const folders: PreviewItem[] = [];
+    const files: PreviewItem[] = [];
     for await (const entry of (handle as DirectoryHandle).values()) {
-        if (entry.kind !== "file" || entry.name.startsWith(".")) continue;
-        count += 1;
-        if (picks.length < limit && kindOf(entry.name) === "image") picks.push(entry as FileSystemFileHandle);
+        if (entry.name.startsWith(".")) continue;
+        if (entry.kind === "directory") folders.push({ name: entry.name, kind: "folder" });
+        else files.push({ name: entry.name, kind: kindOf(entry.name) });
     }
-    const images = await Promise.all(picks.map(async (fileHandle) => {
+    folders.sort((a, b) => a.name.localeCompare(b.name, "zh"));
+    files.sort((a, b) => a.name.localeCompare(b.name, "zh"));
+    const items = [...folders, ...files].slice(0, limit);
+    for (const item of items) {
+        if (item.kind !== "image") continue;
         try {
-            return await fileHandle.getFile();
+            item.file = await handle.getFileHandle(item.name).then((fileHandle) => fileHandle.getFile());
         } catch {
-            return null;
+            item.file = undefined;
         }
-    }));
-    return { count, images: images.filter((file): file is File => file !== null) };
+    }
+    return { count: folders.length + files.length, items };
 }
 
 // 只列一层，拖拽需要真实 File；getFile 只拿句柄不读字节，可以并发预取。
