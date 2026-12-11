@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage,
 import { fork } from "node:child_process";
 import { createServer } from "node:net";
 import { cp, readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -12,6 +12,19 @@ import { createClipboardHistory } from "./clipboard.js";
 import { evaluate, formatResult } from "./calc.js";
 
 const asset = (name) => fileURLToPath(new URL(name, import.meta.url));
+// 主进程的定时器/动画里一旦抛出未捕获异常，Electron 会弹“A JavaScript error occurred”对话框；
+// 这里落一份日志并继续运行，避免打断正在使用的工作台。
+function logMainError(label, error) {
+    console.error(label, error);
+    try {
+        const file = join(app.getPath("userData"), "desktop-error.log");
+        appendFileSync(file, `${new Date().toISOString()} ${label} ${error?.stack ?? String(error)}\n`);
+    } catch {
+        // 日志失败不影响运行。
+    }
+}
+process.on("uncaughtException", (error) => logMainError("uncaughtException", error));
+process.on("unhandledRejection", (error) => logMainError("unhandledRejection", error));
 // electron 的 CJS 导出在 ESM 下拿不全命名成员，剪贴板统一走 require。
 const clipboardApi = () => createRequire(import.meta.url)("electron").clipboard;
 const clipboardItem = () => createRequire(import.meta.url)("electron").ClipboardItem;
@@ -386,6 +399,7 @@ function tween(duration, apply, token) {
 }
 
 function tweenOpacity(win, from, to, duration, token) {
+    if (![from, to].every(Number.isFinite)) return Promise.resolve();
     return tween(duration, (value) => {
         if (win.isDestroyed()) return;
         win.setOpacity(from + (to - from) * value);
@@ -393,6 +407,7 @@ function tweenOpacity(win, from, to, duration, token) {
 }
 
 function tweenBounds(win, from, to, duration, token) {
+    if (![from?.x, from?.y, from?.width, from?.height, to?.x, to?.y, to?.width, to?.height].every(Number.isFinite)) return Promise.resolve();
     return tween(duration, (value) => {
         if (win.isDestroyed()) return;
         win.setBounds({
