@@ -1,22 +1,20 @@
 import { assetKindLabels } from "@workbench/constant/labels";
-import { Check, Copy, Download, Folder, FolderPlus, ListChecks, LoaderCircle, MoreHorizontal, MoveRight, PencilLine, Search, Trash2, Upload, X } from "lucide-react";
+import { Check, Download, Folder, FolderPlus, ListChecks, LoaderCircle, MoreHorizontal, MoveRight, PencilLine, Search, Trash2, Upload, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
 import { toast } from "sonner";
-import { saveAs } from "file-saver";
 import { Dialog, DropdownMenu } from "radix-ui";
 import { Button as AssetButton } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@infinite-canvas/plugin-sdk/ui/select";
 import { ListEmpty } from "@workbench/components/ui/list-empty";
+import { AssetDetailDialog } from "@workbench/components/assets/asset-detail-dialog";
 import { AssetEditor } from "./asset-editor";
 import { AssetDialog } from "./asset-dialog";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 
 import { useCopyText } from "@workbench/hooks/use-copy-text";
-import { MediaPlayer } from "@workbench/components/media-player";
-import { readMediaBlob } from "@workbench/services/file-storage";
-import { formatBytes } from "@workbench/lib/image-utils";
-import { getImagePreviewRevision, loadImagePreview, readImageBlob, subscribeImagePreviews } from "@workbench/services/image-storage";
+import { downloadAssetFile } from "@workbench/lib/asset-download";
+import { getImagePreviewRevision, loadImagePreview, subscribeImagePreviews } from "@workbench/services/image-storage";
 import { assetCoverUrl, flushAssetWrites, useAssetStore, type Asset, type AssetFolder, type AssetKind } from "@workbench/stores/use-asset-store";
 import { exportAssets, importAssetPackage } from "./asset-transfer";
 import { StorageError } from "@infinite-canvas/shared/storage-data";
@@ -213,10 +211,7 @@ export default function AssetsPage() {
         const signal = AbortSignal.any([pageSignal, controller.signal]);
         const unsubscribe = useAssetStore.subscribe((state) => { if (!state.assets.includes(asset)) controller.abort(); });
         try {
-            const blob = asset.kind === "image" ? await readImageBlob(asset.data.storageKey, asset.data.dataUrl, { signal }) : await readMediaBlob(asset.data.storageKey, asset.data.url, { signal });
-            signal.throwIfAborted();
-            const ext = asset.data.mimeType?.split("/")[1]?.split("+")[0] || (asset.kind === "video" ? "mp4" : asset.kind === "audio" ? "mp3" : "png");
-            saveAs(blob, `${asset.title || "asset"}.${ext}`);
+            await downloadAssetFile(asset, signal);
         } catch (error) {
             if (signal.aborted) return;
             console.error("[assets] download", error);
@@ -451,7 +446,7 @@ export default function AssetsPage() {
 
             {editor && <AssetEditor asset={editor.asset} trigger={editor.trigger} onClosed={() => setEditor((current) => current === editor ? null : current)} />}
 
-            <AssetDetailDialog asset={previewAsset} onClose={() => setPreviewAsset(null)} onCopy={copyAssetText} onDownload={downloadAsset} />
+            <AssetDetailDialog asset={previewAsset} onClose={() => setPreviewAsset(null)} />
 
             <AssetFolderNameDialog open={Boolean(folderDialog)} title={folderDialog?.mode === "rename" ? "重命名文件夹" : "新建文件夹"}
                 initialName={folderDialog?.mode === "rename" ? folderDialog.folder.name : ""}
@@ -550,73 +545,6 @@ function AssetCard({ asset, selecting, selected, onSelect, onOpen, menuItems, on
             </button>
         </article>
     );
-}
-
-function AssetDetailDialog({ asset, onClose, onCopy, onDownload }: { asset: Asset | null; onClose: () => void; onCopy: (asset: Asset) => void; onDownload: (asset: Asset) => void }) {
-    const [originalUrl, setOriginalUrl] = useState<string>();
-    const [originalError, setOriginalError] = useState(false);
-    useEffect(() => {
-        if (!asset || asset.kind !== "image") {
-            setOriginalUrl(undefined);
-            setOriginalError(false);
-            return;
-        }
-        const controller = new AbortController();
-        let active = true, url: string | undefined;
-        setOriginalUrl(undefined);
-        setOriginalError(false);
-        readImageBlob(asset.data.storageKey, asset.data.dataUrl, { signal: controller.signal }).then((blob) => {
-            if (!active) return;
-            url = URL.createObjectURL(blob);
-            setOriginalUrl(url);
-        }).catch((error) => {
-            if (active && !controller.signal.aborted) {
-                console.error("[assets] read original", error);
-                setOriginalError(true);
-            }
-        });
-        return () => {
-            active = false;
-            controller.abort();
-            if (url) URL.revokeObjectURL(url);
-        };
-    }, [asset]);
-    const meta = !asset ? "" : asset.kind === "text"
-        ? `${asset.data.content.length} 字`
-        : asset.kind === "audio"
-            ? `${formatBytes(asset.data.bytes)} · ${asset.data.mimeType}`
-            : `${asset.data.width} × ${asset.data.height} · ${formatBytes(asset.data.bytes)} · ${asset.data.mimeType}`;
-    return <Dialog.Root open={Boolean(asset)} onOpenChange={(open) => { if (!open) onClose(); }}>
-        <Dialog.Portal>
-            <Dialog.Overlay className="fixed inset-0 z-[1000] bg-black/45" />
-            <Dialog.Content aria-describedby={undefined}
-                className="asset-detail workbench-dialog fixed top-1/2 left-1/2 z-[1000] w-[calc(100%-24px)] max-w-[760px] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-(--workbench-elevated-panel) p-5 text-(--workbench-elevated-text) outline-none">
-                <Dialog.Close aria-label="关闭" className="absolute right-3 top-3 grid size-8 place-items-center rounded text-current/50 hover:bg-muted hover:text-current"><X aria-hidden className="size-5" /></Dialog.Close>
-                {asset ? <div className="flex h-[min(520px,68vh)] flex-col gap-3">
-                    <Dialog.Title className="shrink-0 pr-8 text-base font-semibold">{asset.title}</Dialog.Title>
-                    <div className={`flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg border border-stone-200 dark:border-stone-800 ${asset.kind === "text" ? "bg-background" : "bg-stone-950"}`}>
-                        {asset.kind === "image" ? (
-                            originalUrl ? <img src={originalUrl} alt={asset.title} className="mx-auto block max-h-full max-w-full object-contain" />
-                                : originalError ? <div className="grid min-h-48 place-items-center text-sm text-stone-400">暂时无法读取原图</div>
-                                    : <div className="grid min-h-48 place-items-center text-sm text-stone-400">正在读取原图…</div>
-                        ) : asset.kind === "video" ? (
-                            <MediaPlayer key={asset.id} source={{ kind: "video", storageKey: asset.data.storageKey, url: asset.data.url }} className="max-h-full w-full" />
-                        ) : asset.kind === "audio" ? (
-                            <MediaPlayer key={asset.id} source={{ kind: "audio", storageKey: asset.data.storageKey, url: asset.data.url }} className="w-full p-3" />
-                        ) : (
-                            <div className="h-full w-full overflow-y-auto whitespace-pre-wrap p-4 text-sm leading-6">{asset.data.content}</div>
-                        )}
-                    </div>
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        <span className="asset-tag">{assetKindLabels[asset.kind]}</span>
-                        <span className="text-xs text-(--asset-secondary)">{meta}</span>
-                        {asset.kind === "text" ? <AssetButton type="button" size="sm" variant="outline" onClick={() => onCopy(asset)}><Copy className="size-4" />复制文本</AssetButton> : null}
-                        {asset.kind !== "text" ? <AssetButton type="button" size="sm" variant="outline" onClick={() => onDownload(asset)}><Download className="size-4" />下载</AssetButton> : null}
-                    </div>
-                </div> : null}
-            </Dialog.Content>
-        </Dialog.Portal>
-    </Dialog.Root>;
 }
 
 function folderAge(assets: Asset[], folders: AssetFolder[], folder: AssetFolder) {
