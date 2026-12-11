@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Clipboard, ClipboardPlus, Pin, PinOff, Plus, Trash2 } from "lucide-react";
+import { Clipboard, Pin, PinOff, Plus, Trash2 } from "lucide-react";
 import type { PluginContext } from "@infinite-canvas/plugin-sdk";
 import { canvasImportMedia, canvasInsertAsset } from "@infinite-canvas/plugin-sdk/builtin";
 import { clipboardApi, type ClipboardData, type ClipboardEntry } from "./bridge";
@@ -120,7 +120,7 @@ export function ClipboardTab({ ctx }: { ctx: PluginContext }) {
     return (
         <div className="wd">
             <div className="wd-bar">
-                <span className="wd-dim"><Clipboard className="wd-inline-icon" />剪贴板 {entries.length > 0 ? `· ${entries.length} 条` : ""}</span>
+                <span className="wd-dim"><Clipboard className="wd-inline-icon" />剪贴板</span>
                 <span className="wd-grow" />
                 <button type="button" className="wd-link" onClick={async () => { const next = await clipboardApi()?.pause(!paused); setPaused(Boolean(next)); }}>{paused ? "继续记录" : "暂停记录"}</button>
                 <button type="button" className="wd-link wd-link-danger" onClick={() => { void clear(); }}>{confirmClear ? "确认清空" : "清空"}</button>
@@ -133,6 +133,9 @@ export function ClipboardTab({ ctx }: { ctx: PluginContext }) {
                         key={entry.id}
                         className="wd-clip-line"
                         draggable
+                        data-kind={entry.kind}
+                        title={entry.kind === "text" ? "点击复制" : "点击复制，拖到画布可插入"}
+                        onClick={() => { void copy(entry); }}
                         onDragStart={(event) => {
                             event.dataTransfer.setData(DRAG_TYPE, entry.id);
                             event.dataTransfer.effectAllowed = "copy";
@@ -140,14 +143,11 @@ export function ClipboardTab({ ctx }: { ctx: PluginContext }) {
                     >
                         {entry.kind === "image" ? (
                             thumbs[entry.id]
-                                ? <img className="wd-clip-thumb" src={thumbs[entry.id]} alt="" />
-                                : <span className="wd-clip-thumb wd-clip-thumb-empty">图</span>
-                        ) : <ClipboardPlus className="wd-clip-icon" />}
-                        <button type="button" className="wd-clip-main" title={entry.kind === "text" ? entry.text : `${entry.width}×${entry.height}`} onClick={() => { void copy(entry); }}>
-                            <span className="wd-clip-text">{entry.kind === "text" ? entry.text : `${entry.width}×${entry.height} 图片`}</span>
-                            <span className="wd-clip-meta">{formatTime(entry.createdAt)}{entry.pinned ? " · 已置顶" : ""}</span>
-                        </button>
-                        <span className="wd-clip-actions">
+                                ? <img className="wd-clip-thumb-full" src={thumbs[entry.id]} alt="" draggable={false} />
+                                : <span className="wd-clip-thumb-full wd-clip-thumb-empty">图片</span>
+                        ) : <span className="wd-clip-text">{entry.text}</span>}
+                        {entry.kind === "image" ? null : <span className="wd-clip-meta">{formatTime(entry.createdAt)}{entry.pinned ? " · 已置顶" : ""}</span>}
+                        <span className="wd-clip-actions" onClick={(event) => event.stopPropagation()}>
                             <button type="button" className="wd-clip-action" aria-label={entry.pinned ? "取消置顶" : "置顶"} onClick={() => { void togglePin(entry); }}>{entry.pinned ? <PinOff size={13} /> : <Pin size={13} />}</button>
                             <button type="button" className="wd-clip-action" aria-label="插入画布" disabled={busy === entry.id} onClick={() => { void insertAt(entry); }}><Plus size={13} /></button>
                             <button type="button" className="wd-clip-action" aria-label="删除" onClick={() => { void remove(entry); }}><Trash2 size={13} /></button>

@@ -155,16 +155,14 @@ export const workdeskCss = `
 .wd-link { border: 0; background: transparent; color: var(--muted-foreground); cursor: pointer; font-size: 11px; padding: 2px 4px; border-radius: 4px; }
 .wd-link:hover { background: var(--accent); color: var(--foreground); }
 .wd-link-danger:hover { color: #f87171; }
-.wd-clip-line { display: flex; align-items: center; gap: 7px; padding: 4px 5px; border-radius: 6px; }
+.wd-clip-line { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 5px 6px 6px; border-radius: 6px; cursor: pointer; }
 .wd-clip-line:hover { background: var(--accent); }
-.wd-clip-thumb { width: 34px; height: 34px; flex: 0 0 auto; border-radius: 5px; object-fit: cover; background: var(--muted); }
-.wd-clip-thumb-empty { display: inline-flex; align-items: center; justify-content: center; color: var(--muted-foreground); font-size: 10px; }
-.wd-clip-icon { width: 14px; height: 14px; flex: 0 0 auto; color: var(--muted-foreground); }
-.wd-clip-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; border: 0; background: transparent; color: var(--foreground); text-align: left; cursor: pointer; padding: 0; }
-.wd-clip-text { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 12px; line-height: 1.35; }
+.wd-clip-thumb-full { display: block; width: 100%; max-height: 220px; object-fit: cover; border-radius: 5px; background: var(--muted); }
+.wd-clip-thumb-empty { display: flex; align-items: center; justify-content: center; min-height: 64px; color: var(--muted-foreground); font-size: 11px; }
+.wd-clip-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 .wd-clip-meta { color: var(--muted-foreground); font-size: 10px; }
-.wd-clip-actions { display: flex; align-items: center; gap: 1px; opacity: 0; transition: opacity 0.15s; }
-.wd-clip-line:hover .wd-clip-actions, .wd-clip-line:focus-within .wd-clip-actions { opacity: 1; }
+.wd-clip-actions { position: absolute; top: 5px; right: 5px; display: flex; gap: 1px; padding: 2px; border-radius: 6px; background: var(--background); border: 1px solid var(--border); box-shadow: 0 1px 4px rgb(0 0 0 / 0.18); opacity: 0; pointer-events: none; transition: opacity 0.15s; }
+.wd-clip-line:hover .wd-clip-actions, .wd-clip-line:focus-within .wd-clip-actions { opacity: 1; pointer-events: auto; }
 .wd-clip-action { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground); cursor: pointer; }
 .wd-clip-action:hover { background: var(--border); color: var(--foreground); }
 .wd-clip-action:disabled { opacity: 0.5; cursor: default; }

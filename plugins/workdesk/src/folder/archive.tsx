@@ -133,17 +133,15 @@ export async function createFolder(ctx: PluginContext, handle: FileSystemDirecto
 export const archiveMenu: PluginMenu = {
     id: "workdesk:archive-menu",
     locations: ["canvas.selectionToolbar", "canvas.nodeContext"],
-    transform: ({ target }) => {
+    transform: ({ target, items }) => {
         const ids = "nodeIds" in target && Array.isArray(target.nodeIds) ? target.nodeIds : "nodeId" in target ? [target.nodeId] : [];
-        if (ids.length === 0) return [];
-        return [
-            {
-                id: "workdesk:archive",
-                type: "action",
-                title: "移入文件夹…",
-                icon: <FolderInput size={14} />,
-                run: () => openArchive(ids),
-            },
-        ];
+        if (ids.length === 0) return items;
+        return [...items, {
+            id: "workdesk:archive",
+            type: "action",
+            title: "移入文件夹…",
+            icon: <FolderInput size={14} />,
+            run: () => openArchive(ids),
+        }];
     },
 };
