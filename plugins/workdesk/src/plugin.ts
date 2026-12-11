@@ -12,6 +12,7 @@ import { pageIcon } from "./icons";
 import { WorkdeskPage } from "./pages/workdesk-page";
 import { overview } from "./settings/overview";
 import { annotationWidget } from "./widgets/annotation-widget";
+import { clipboardWidget } from "./widgets/clipboard-widget";
 import { shelfWidget } from "./widgets/shelf-widget";
 import { todoWidget } from "./widgets/todo-widget";
 
@@ -23,6 +24,7 @@ export default definePlugin({
         contribute(canvasOverlays, { id: "workdesk:file-intake", value: { Content: FileIntakeOverlay } }),
         contribute(canvasOverlays, { id: "workdesk:archive-dialog", value: archiveDialogOverlay }),
         contribute(canvasWidgets, { id: "workdesk:shelf-widget", value: shelfWidget }),
+        contribute(canvasWidgets, { id: "workdesk:clipboard-widget", value: clipboardWidget }),
         contribute(canvasWidgets, { id: "workdesk:todo-widget", value: todoWidget }),
         contribute(canvasWidgets, { id: "workdesk:annotations-widget", value: annotationWidget }),
         contribute(nodes, { id: folderNode.type, value: folderNode }),
