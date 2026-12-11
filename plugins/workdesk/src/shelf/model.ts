@@ -20,6 +20,7 @@ export type ShelfEntry = {
     file?: File;
     path?: string;
     url?: string;
+    handle?: FileSystemFileHandle;
 };
 
 export type FolderStatus = "loading" | "ready" | "auth" | "missing" | "error";

@@ -4,7 +4,7 @@ import { readPathFile } from "../file/path-source";
 
 type Ghost = { name: string; x: number; y: number };
 type Payload =
-    | { kind: "file"; entry: ShelfEntry }
+    | { kind: "file"; entry: ShelfEntry; resolve?: () => Promise<File | undefined> }
     | { kind: "folder"; name: string; path?: string; resolve: () => Promise<FileSystemDirectoryHandle | null> };
 type Pending = { payload: Payload; x: number; y: number; moved: boolean };
 
@@ -29,6 +29,8 @@ export function useShelfDrag() {
             const name = current.payload.kind === "file" ? current.payload.entry.name : current.payload.name;
             if (!current.moved && Math.hypot(event.clientX - current.x, event.clientY - current.y) < 6) return;
             current.moved = true;
+            current.x = event.clientX;
+            current.y = event.clientY;
             setGhost({ name, x: event.clientX, y: event.clientY });
         };
         const finish = (event: PointerEvent) => {
@@ -49,15 +51,24 @@ export function useShelfDrag() {
                 });
                 return;
             }
-            const target = document.elementFromPoint(event.clientX, event.clientY);
+            // 原生拖拽开始时可能只给到坐标归零的 pointercancel，用最后一次指针位置兜底。
+            const clientX = event.clientX || current.x;
+            const clientY = event.clientY || current.y;
+            const target = document.elementFromPoint(clientX, clientY);
             if (!target) return;
-            const { clientX, clientY } = event;
             const entry = payload.entry;
             void (async () => {
-                let file = entry.file;
+                let file = entry.file ?? (await payload.resolve?.());
                 if (!file && entry.path) {
                     try {
                         file = (await readPathFile(entry.path)) ?? undefined;
+                    } catch {
+                        file = undefined;
+                    }
+                }
+                if (!file && entry.handle) {
+                    try {
+                        file = await entry.handle.getFile();
                     } catch {
                         file = undefined;
                     }
@@ -110,8 +121,8 @@ export function useShelfDrag() {
         pending.current = { payload, x: event.clientX, y: event.clientY, moved: false };
     }, []);
 
-    const start = useCallback((event: React.PointerEvent, entry: ShelfEntry) => {
-        remember({ kind: "file", entry }, event);
+    const start = useCallback((event: React.PointerEvent, entry: ShelfEntry, resolve?: () => Promise<File | undefined>) => {
+        remember({ kind: "file", entry, resolve }, event);
     }, [remember]);
 
     const startFolder = useCallback((event: React.PointerEvent, name: string, resolve: () => Promise<FileSystemDirectoryHandle | null>, path?: string) => {

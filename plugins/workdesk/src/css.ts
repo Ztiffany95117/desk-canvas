@@ -95,7 +95,7 @@ export const workdeskCss = `
 }
 .wd-folder-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .wd-folder-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; }
-.wd-folder-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; flex: 1 1 auto; min-height: 0; align-content: start; }
+.wd-folder-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; flex: 1 1 auto; min-height: 0; align-content: start; overflow-y: auto; overflow-x: hidden; }
 .wd-folder-thumb { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--muted); }
 .wd-folder-thumb-tile, .wd-folder-thumb-more { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 3px; color: var(--muted-foreground); font-size: 9px; line-height: 1.2; text-align: center; overflow: hidden; border: 0; cursor: pointer; }
 .wd-folder-thumb-tile span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

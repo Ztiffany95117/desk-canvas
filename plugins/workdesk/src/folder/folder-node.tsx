@@ -3,6 +3,7 @@ import { AudioLines, ChevronRight, File as FileIcon, FileText, Folder as FolderI
 import type { CanvasNodeContext, CanvasNodeDefinition } from "@infinite-canvas/plugin-sdk";
 import { directoryPicker, formatSize, kindOf, listChildren, listPreview, permission, type ShelfKind } from "../shelf/model";
 import { copyPathFolderInto, hasFolderBridge, listPath, pathFileUrl, pickFolderPath, writePathFiles } from "../file/path-source";
+import { useShelfDrag } from "../shelf/drag";
 import { FOLDER_NODE, FOLDER_SIZE, copyFolderInto, findFolderId, folderMeta, registerFolder, rememberFolder, resolveHandle, writeFiles, type FolderMeta } from "./model";
 
 type Entry = { name: string; kind: ShelfKind; size: number; path?: string };
@@ -178,6 +179,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     const noticeTimer = useRef<number | undefined>(undefined);
 
     const current = stack.length ? stack[stack.length - 1].handle : undefined;
+    const drag = useShelfDrag();
 
     const revokeKids = useCallback(() => {
         for (const url of kidsUrls.current.values()) URL.revokeObjectURL(url);
@@ -193,6 +195,20 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
 
     useEffect(() => () => revokeKids(), [revokeKids]);
+
+    // 卡片里的文件和子文件夹也能拖到画布：复用置物架的指针拖拽，松手时在落点补一个 drop 事件。
+    const dragFile = (event: React.PointerEvent, item: { name: string; kind?: ShelfKind; path?: string }) => {
+        if (event.button !== 0) return;
+        const entry = kids?.entries.find((candidate) => candidate.name === item.name);
+        const handle = current ?? root.current;
+        const resolve = handle ? () => handle.getFileHandle(item.name).then((fileHandle) => fileHandle.getFile()) : undefined;
+        drag.start(event, { key: entry?.path ?? item.path ?? item.name, name: entry?.name ?? item.name, kind: entry?.kind ?? item.kind ?? "file", size: entry?.size ?? 0, modified: 0, path: entry?.path ?? item.path }, resolve);
+    };
+
+    const dragFolder = (folder: { name: string; handle?: FileSystemDirectoryHandle; path?: string }) => (event: React.PointerEvent) => {
+        if (event.button !== 0) return;
+        drag.startFolder(event, folder.name, async () => folder.handle ?? null, folder.path);
+    };
 
     // 双击卡片：像手机桌面一样把文件夹展开成网格/详情视图，同时把卡片放大。
     const toggleOpen = () => {
@@ -518,9 +534,14 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         data-workdesk-folder-mode={meta?.mode}
         data-workdesk-folder-path={meta?.path || undefined}
         data-canvas-file-drop="true"
+        data-canvas-no-zoom="true"
         data-dragging={dragging ? "true" : "false"}
         data-open={open ? "true" : "false"}
         data-receive={receive ? "true" : "false"}
+        onDragStart={(event) => {
+            // 缩略图和按钮不要触发原生拖拽，拖出文件统一交给指针拖拽。
+            event.preventDefault();
+        }}
         onDoubleClick={(event) => {
             // 双击子文件夹/文件/面包屑是导航，不放大卡片。
             if ((event.target as HTMLElement).closest(".wd-tile, .wd-row, .wd-dir-row, .wd-crumb")) return;
@@ -557,10 +578,10 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                 ? <p className="wd-empty">空文件夹 · 拖文件到这里</p>
                 : <div className="wd-folder-grid">
                     {shownItems.map((item) => item.kind === "folder"
-                        ? <button type="button" key={item.key} className="wd-folder-thumb wd-folder-thumb-tile" title={`双击打开 ${item.name}`} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => { event.stopPropagation(); void enterFolder(item); }}><FolderIcon size={15} /><span>{item.name}</span></button>
+                        ? <button type="button" key={item.key} className="wd-folder-thumb wd-folder-thumb-tile" title={`双击打开 ${item.name}`} onPointerDown={dragFolder({ name: item.name, path: item.path })} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => { event.stopPropagation(); void enterFolder(item); }}><FolderIcon size={15} /><span>{item.name}</span></button>
                         : item.kind === "image" && item.url
-                            ? <img key={item.key} src={item.url} alt={item.name} className="wd-folder-thumb" loading="lazy" />
-                            : <div key={item.key} className="wd-folder-thumb wd-folder-thumb-tile"><KindIcon kind={item.kind} /><span>{item.name}</span></div>)}
+                            ? <img key={item.key} src={item.url} alt={item.name} className="wd-folder-thumb" loading="lazy" draggable={false} onPointerDown={(event) => dragFile(event, item)} />
+                            : <div key={item.key} className="wd-folder-thumb wd-folder-thumb-tile" onPointerDown={(event) => dragFile(event, item)}><KindIcon kind={item.kind} /><span>{item.name}</span></div>)}
                     {moreCount > 0 ? <div className="wd-folder-thumb wd-folder-thumb-more">+{moreCount}</div> : null}
                 </div>)
             : <div className="wd-folder-body">
@@ -575,24 +596,24 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                     <div key={`${stack.length}:${page}`} className="wd-folder-page" data-back={back ? "true" : "false"} data-navigating={navigating ? "true" : "false"}>
                     {kids?.status !== "ready" ? <FolderStatus state={kids ?? { status: "loading" }} onAuthorize={authorize} onRebind={rebind} onRetry={() => setRevision((value) => value + 1)} /> : empty ? <p className="wd-empty">这个文件夹还是空的。拖文件到卡片上就能存进去。</p> : view === "grid" ? (
                         <div className="wd-folder-grid-view" style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}>
-                            {folders.map((folder) => <button type="button" key={`dir-${folder.name}`} className="wd-tile" data-kind="folder" onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => { event.stopPropagation(); openFolder(folder); }} title={folder.name}>
+                            {folders.map((folder) => <button type="button" key={`dir-${folder.name}`} className="wd-tile" data-kind="folder" onPointerDown={dragFolder(folder)} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => { event.stopPropagation(); openFolder(folder); }} title={folder.name}>
                                 <span className="wd-tile-icon"><FolderIcon size={20} /></span>
                                 <span className="wd-tile-name">{folder.name}</span>
                                 <span className="wd-tile-size">文件夹</span>
                             </button>)}
-                            {entries.map((entry, index) => <button type="button" key={`${entry.name}-${index}`} className="wd-tile" onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => { event.stopPropagation(); openFile(entry.name); }} title={entry.name}>
-                                {entry.kind === "image" && kids.urls.get(entry.name) ? <img src={kids.urls.get(entry.name)} alt="" className="wd-tile-thumb" loading="lazy" /> : <span className="wd-tile-icon"><KindIcon kind={entry.kind} /></span>}
+                            {entries.map((entry, index) => <button type="button" key={`${entry.name}-${index}`} className="wd-tile" onPointerDown={(event) => dragFile(event, entry)} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => { event.stopPropagation(); openFile(entry.name); }} title={entry.name}>
+                                {entry.kind === "image" && kids.urls.get(entry.name) ? <img src={kids.urls.get(entry.name)} alt="" className="wd-tile-thumb" loading="lazy" draggable={false} /> : <span className="wd-tile-icon"><KindIcon kind={entry.kind} /></span>}
                                 <span className="wd-tile-name">{entry.name}</span>
                                 <span className="wd-tile-size">{formatSize(entry.size)}</span>
                             </button>)}
                         </div>
                     ) : <>
-                        {!!folders.length && <div className="wd-dir-list">{folders.map((folder) => <button type="button" key={folder.name} className="wd-dir-row" onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => { event.stopPropagation(); openFolder(folder); }} title="打开这个子文件夹">
+                        {!!folders.length && <div className="wd-dir-list">{folders.map((folder) => <button type="button" key={folder.name} className="wd-dir-row" onPointerDown={dragFolder(folder)} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => { event.stopPropagation(); openFolder(folder); }} title="打开这个子文件夹">
                             <FolderIcon size={15} />
                             <span className="wd-row-name">{folder.name}</span>
                             <ChevronRight size={13} />
                         </button>)}</div>}
-                        {!!entries.length && <div className="wd-rows">{entries.map((entry, index) => <button type="button" key={`${entry.name}-${index}`} className="wd-row" onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => { event.stopPropagation(); openFile(entry.name); }}>
+                        {!!entries.length && <div className="wd-rows">{entries.map((entry, index) => <button type="button" key={`${entry.name}-${index}`} className="wd-row" onPointerDown={(event) => dragFile(event, entry)} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => { event.stopPropagation(); openFile(entry.name); }}>
                             <KindIcon kind={entry.kind} />
                             <span className="wd-row-name" title={entry.name}>{entry.name}</span>
                             <span className="wd-row-size">{formatSize(entry.size)}</span>
