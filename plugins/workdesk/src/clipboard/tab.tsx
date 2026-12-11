@@ -14,6 +14,8 @@ export function ClipboardTab({ ctx }: { ctx: PluginContext }) {
     const [busy, setBusy] = useState<string>();
     const clearTimer = useRef<number>();
     const entriesRef = useRef<ClipboardEntry[]>([]);
+    // 缩略图只生成一次：列表变化时复用已有结果，避免每次轮询都重新请求大图。
+    const thumbCache = useRef<Record<string, string>>({});
     entriesRef.current = entries;
 
     const refresh = useCallback(async () => {
@@ -25,9 +27,15 @@ export function ClipboardTab({ ctx }: { ctx: PluginContext }) {
         const images = list.filter((entry) => entry.kind === "image").slice(0, 12);
         const next: Record<string, string> = {};
         for (const entry of images) {
+            const cached = thumbCache.current[entry.id];
+            if (cached) {
+                next[entry.id] = cached;
+                continue;
+            }
             const thumb = await api.thumb(entry.id).catch(() => "");
             if (thumb) next[entry.id] = thumb;
         }
+        thumbCache.current = next;
         setThumbs(next);
     }, []);
 

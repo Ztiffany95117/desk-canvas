@@ -30,6 +30,8 @@ export function createClipboardHistory({ root, clipboard, ClipboardItem, nativeI
     let writeTimer;
     let disposed = false;
     const thumbs = new Map();
+    // 浮窗里缩略图约显示 272px 宽，留出高分屏余量；太大会让 IPC 传输和内存变重。
+    const THUMB_SIZE = 480;
 
     function payload() {
         return { items: items.map((item) => ({ ...item, preview: item.kind === "text" ? item.text.slice(0, 120) : undefined })), paused, count: items.length };
@@ -183,7 +185,7 @@ export function createClipboardHistory({ root, clipboard, ClipboardItem, nativeI
         const image = nativeImage.createFromPath(join(images, item.file));
         if (image.isEmpty()) return null;
         const { width, height } = image.getSize();
-        const scale = Math.min(1, 96 / Math.max(width, height));
+        const scale = Math.min(1, THUMB_SIZE / Math.max(width, height));
         const resized = image.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: "good" });
         const url = resized.toDataURL();
         thumbs.set(id, url);
