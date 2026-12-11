@@ -26,3 +26,65 @@ contextBridge.exposeInMainWorld("desktopFolders", {
         return ipcRenderer.invoke("folder:copy", source, parent, name);
     },
 });
+
+contextBridge.exposeInMainWorld("desktopClipboard", {
+    list(query, kind) {
+        return ipcRenderer.invoke("clipboard:list", query, kind);
+    },
+    state() {
+        return ipcRenderer.invoke("clipboard:state");
+    },
+    read(id) {
+        return ipcRenderer.invoke("clipboard:read", id);
+    },
+    thumb(id) {
+        return ipcRenderer.invoke("clipboard:thumb", id);
+    },
+    copy(id) {
+        return ipcRenderer.invoke("clipboard:copy", id);
+    },
+    remove(id) {
+        return ipcRenderer.invoke("clipboard:remove", id);
+    },
+    pin(id, pinned) {
+        return ipcRenderer.invoke("clipboard:pin", id, pinned);
+    },
+    clear() {
+        return ipcRenderer.invoke("clipboard:clear");
+    },
+    pause(paused) {
+        return ipcRenderer.invoke("clipboard:pause", paused);
+    },
+    onChanged(callback) {
+        const listener = (_event, payload) => callback(payload);
+        ipcRenderer.on("clipboard:changed", listener);
+        return () => ipcRenderer.removeListener("clipboard:changed", listener);
+    },
+});
+
+contextBridge.exposeInMainWorld("desktopScreenshot", {
+    copy(buffer, meta) {
+        return ipcRenderer.invoke("screenshot:copy", buffer, meta);
+    },
+    onShortcut(callback) {        const trigger = () => callback();
+        const fail = () => callback("unavailable");
+        ipcRenderer.on("screenshot:trigger", trigger);
+        ipcRenderer.on("screenshot:hotkey-unavailable", fail);
+        return () => {
+            ipcRenderer.removeListener("screenshot:trigger", trigger);
+            ipcRenderer.removeListener("screenshot:hotkey-unavailable", fail);
+        };
+    },
+});
+
+contextBridge.exposeInMainWorld("desktopInsert", {
+    take() {
+        return ipcRenderer.invoke("insert:take");
+    },
+    onReady(callback) {
+        const listener = () => callback();
+        ipcRenderer.on("canvas:insert-ready", listener);
+        return () => ipcRenderer.removeListener("canvas:insert-ready", listener);
+    },
+});
+

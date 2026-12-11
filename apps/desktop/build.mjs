@@ -16,7 +16,7 @@ const runPnpm = (args) => execFileSync(pnpmAsScript ? process.execPath : pnpmScr
     { cwd: fileURLToPath(new URL("../../", import.meta.url)), stdio: "inherit", shell: !pnpmAsScript && process.platform === "win32" });
 try {
     await cp(new URL("main.mjs", import.meta.url), join(temporary, "main.mjs"));
-    for (const file of ["island.html", "island.css", "island.js", "island-preload.cjs", "settings.html", "settings.css", "settings.js", "settings-preload.cjs", "workbench-preload.cjs"]) {
+    for (const file of ["clipboard.js", "calc.js", "island.html", "island.css", "island.js", "island-preload.cjs", "settings.html", "settings.css", "settings.js", "settings-preload.cjs", "workbench-preload.cjs"]) {
         await cp(new URL(file, import.meta.url), join(temporary, file));
     }
     await writeFile(join(temporary, "package.json"), JSON.stringify({ name: "infinite-canvas", productName: pkg.productName, version: pkg.version, type: "module", main: "main.mjs" }));

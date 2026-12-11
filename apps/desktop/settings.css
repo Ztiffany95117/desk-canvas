@@ -187,3 +187,15 @@ button.primary {
 button.primary:hover {
     filter: brightness(1.08);
 }
+
+.toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.toggle input {
+    accent-color: var(--accent);
+}

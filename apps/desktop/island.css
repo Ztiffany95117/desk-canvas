@@ -3,6 +3,7 @@
     --text: #ececef;
     --muted: rgba(236, 236, 239, 0.55);
     --line: rgba(255, 255, 255, 0.1);
+    --panel: rgba(22, 22, 25, 0.94);
 }
 
 * {
@@ -26,6 +27,12 @@ body {
     align-items: flex-start;
     justify-content: center;
     padding: 4px;
+}
+
+body[data-panel="clipboard"],
+body[data-panel="calc"] {
+    align-items: stretch;
+    padding: 0;
 }
 
 #island {
@@ -73,6 +80,12 @@ body:not([data-ready="true"]) #island {
     gap: 7px;
     font-size: 13px;
     line-height: 1;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    cursor: pointer;
+    padding: 0;
 }
 
 .chip + .chip {
@@ -121,6 +134,248 @@ body:not([data-ready="true"]) #island {
 
 .placeholder {
     color: var(--muted);
+}
+
+#panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    height: 100%;
+    padding: 10px;
+    border-radius: 16px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    backdrop-filter: blur(22px) saturate(1.3);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
+    color: var(--text);
+    overflow: hidden;
+}
+
+#panel[hidden] {
+    display: none;
+}
+
+#island[hidden] {
+    display: none;
+}
+
+.panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex: none;
+}
+
+.panel-title {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.panel-close {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    cursor: pointer;
+    padding: 4px 6px;
+    border-radius: 6px;
+}
+
+.panel-close:hover {
+    background: var(--line);
+    color: var(--text);
+}
+
+.panel-actions {
+    display: flex;
+    gap: 6px;
+    flex: none;
+}
+
+.panel-action,
+.clip-tool {
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 11px;
+    padding: 4px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.panel-action:hover,
+.clip-tool:hover {
+    color: var(--text);
+    background: var(--line);
+}
+
+.panel-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    overflow: auto;
+    flex: 1 1 auto;
+    padding-right: 2px;
+}
+
+.panel-empty {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.6;
+    padding: 18px 6px;
+}
+
+.clip-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 8px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.clip-item:hover {
+    border-color: rgba(255, 255, 255, 0.22);
+}
+
+.clip-preview {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 22px;
+}
+
+.clip-text {
+    font-size: 12px;
+    line-height: 1.45;
+    color: rgba(236, 236, 239, 0.9);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.clip-thumb {
+    width: 88px;
+    height: 56px;
+    object-fit: cover;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: rgba(0, 0, 0, 0.2);
+}
+
+.clip-size,
+.clip-time {
+    color: var(--muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.clip-time {
+    position: absolute;
+    right: 8px;
+    top: 8px;
+}
+
+.clip-tools {
+    display: flex;
+    gap: 6px;
+    opacity: 0;
+    transition: opacity 120ms ease;
+}
+
+.clip-item:hover .clip-tools,
+.clip-item:focus-within .clip-tools {
+    opacity: 1;
+}
+
+.calc-display {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.calc-expression {
+    color: var(--muted);
+    font-size: 12px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.calc-result {
+    font-size: 24px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.calc-keys {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    flex: 1 1 auto;
+}
+
+.calc-key {
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 15px;
+    border-radius: 10px;
+    cursor: pointer;
+    min-height: 34px;
+}
+
+.calc-key:hover {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.calc-key:active {
+    transform: scale(0.97);
+}
+
+.calc-equals {
+    background: rgba(110, 160, 255, 0.24);
+    border-color: rgba(110, 160, 255, 0.4);
+}
+
+.calc-history {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: none;
+}
+
+.calc-history-item {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 11px;
+    text-align: right;
+    cursor: pointer;
+    padding: 2px 4px;
+}
+
+.calc-history-item:hover {
+    color: var(--text);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -13,4 +13,7 @@ contextBridge.exposeInMainWorld("settings", {
     close() {
         return ipcRenderer.invoke("settings:close");
     },
+    clearClipboard() {
+        return ipcRenderer.invoke("clipboard:clear");
+    },
 });

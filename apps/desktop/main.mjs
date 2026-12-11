@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, shell } from "electron";
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, protocol, screen, shell } from "electron";
 import { fork } from "node:child_process";
 import { createServer } from "node:net";
 import { cp, readFile, readdir, stat, writeFile } from "node:fs/promises";
@@ -8,7 +8,13 @@ import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+import { createClipboardHistory } from "./clipboard.js";
+import { evaluate, formatResult } from "./calc.js";
+
 const asset = (name) => fileURLToPath(new URL(name, import.meta.url));
+// electron 的 CJS 导出在 ESM 下拿不全命名成员，剪贴板统一走 require。
+const clipboardApi = () => createRequire(import.meta.url)("electron").clipboard;
+const clipboardItem = () => createRequire(import.meta.url)("electron").ClipboardItem;
 
 // 让渲染进程能用 ic-folder://local/<encoded path> 直接显示与打开本机文件，跳过目录授权。
 protocol.registerSchemesAsPrivileged([{ scheme: "ic-folder", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true } }]);
@@ -26,6 +32,8 @@ const WIDGETS = [
     { id: "todo", label: "待办" },
     { id: "shelf", label: "置物架" },
     { id: "canvas", label: "当前画布" },
+    { id: "clipboard", label: "剪贴板" },
+    { id: "calc", label: "计算器" },
 ];
 const BUILTIN_CITIES = [
     { name: "上海", latitude: 31.2304, longitude: 121.4737 },
@@ -41,6 +49,7 @@ const BUILTIN_CITIES = [
 ];
 const MAX_CITIES = 20;
 const ISLAND_HEIGHT = 64;
+const ISLAND_PANEL = { width: 360, height: 520 };
 const FEED_INTERVAL = 20_000;
 const WEATHER_INTERVAL = 10 * 60_000;
 const DEFAULT_PORT = 17371;
@@ -66,7 +75,11 @@ let stopping = false;
 let quitting = false;
 let startupError;
 let origin;
-let state = { bounds: null, widgets: ["time", "weather"], city: "上海" };
+let state = { bounds: null, widgets: ["time", "weather", "shelf", "clipboard", "calc"], city: "上海", clipboardPaused: false };
+let history;
+let islandPanel = null;
+let pendingInsert;
+let screenshotHotkey = false;
 let feedTimer;
 let islandWidth = 320;
 let weather;
@@ -96,6 +109,8 @@ app.on("before-quit", () => {
     if (window && !window.isDestroyed() && !window.isVisible()) window.show();
 });
 app.on("will-quit", (event) => {
+    globalShortcut.unregisterAll();
+    history?.dispose();
     if (!host) return;
     event.preventDefault();
     stopping = true;
@@ -113,9 +128,10 @@ async function loadState() {
         const cities = normalizeCities(saved?.cities);
         state = {
             bounds: saved?.bounds ?? null,
-            widgets: widgets.length ? [...new Set(widgets)] : ["time", "weather"],
+            widgets: widgets.length ? [...new Set(widgets)] : ["time", "weather", "shelf", "clipboard", "calc"],
             city: cities.some((item) => item.name === saved?.city) ? saved.city : "上海",
             cities,
+            clipboardPaused: saved?.clipboardPaused === true,
         };
     } catch {
         // 首次启动或文件损坏时使用默认值。
@@ -323,6 +339,10 @@ function openWorkbench(url) {
         collapseToIsland();
     });
     window.once("closed", () => { window = undefined; });
+    contents.on("did-finish-load", () => {
+        if (pendingInsert) window?.webContents.send("canvas:insert-ready");
+        if (!screenshotHotkey) window?.webContents.send("screenshot:hotkey-unavailable");
+    });
     return window.loadURL(origin);
 }
 
@@ -393,13 +413,84 @@ function displayForIsland() {
 function placeIsland(width = islandWidth) {
     if (!island || island.isDestroyed()) return;
     islandWidth = Math.max(160, Math.min(760, Math.round(width)));
+    island.setBounds(islandBounds(islandPanel ? ISLAND_PANEL.width : islandWidth, islandPanel ? ISLAND_PANEL.height : ISLAND_HEIGHT));
+}
+
+function islandBounds(width, height) {
     const area = displayForIsland().workArea;
-    island.setBounds({
-        x: Math.round(area.x + (area.width - islandWidth) / 2),
+    return {
+        x: Math.round(area.x + (area.width - width) / 2),
         y: area.y + 12,
-        width: islandWidth,
-        height: ISLAND_HEIGHT,
-    });
+        width,
+        height,
+    };
+}
+
+// 灵动岛面板：把 64px 的小条在原地展开成剪贴板/计算器面板，关闭后收回。
+function setIslandPanel(kind) {
+    if (!island || island.isDestroyed()) return;
+    const next = kind === "clipboard" || kind === "calc" ? kind : null;
+    if (next === islandPanel) return;
+    islandPanel = next;
+    const token = ++animationToken;
+    const from = island.getBounds();
+    const to = next ? islandBounds(ISLAND_PANEL.width, ISLAND_PANEL.height) : islandBounds(islandWidth);
+    island.webContents.send("island:panel", next);
+    void tweenBounds(island, from, to, 200, token);
+    if (next) island.focus();
+}
+
+function deliverInsert(payload) {
+    if (!payload) return;
+    if (!window || window.isDestroyed()) {
+        pendingInsert = payload;
+        expandFromIsland();
+        return;
+    }
+    try {
+        if (islandPanel) setIslandPanel(null);
+        hideIsland();
+        if (window.isMinimized()) window.restore();
+        window.setOpacity(1);
+        window.show();
+        window.focus();
+        // 窗口被其它窗口遮挡时渲染进程会停在 hidden，图片解码也会被推迟；短暂置顶把可见性拉回来。
+        window.setAlwaysOnTop(true);
+        window.moveTop();
+        setTimeout(() => { if (window && !window.isDestroyed()) window.setAlwaysOnTop(false); }, 900);
+    } catch (error) {
+        console.error("插入内容时显示窗口失败", error);
+    }
+    pendingInsert = payload;
+    const send = () => { if (window && !window.isDestroyed()) window.webContents.send("canvas:insert-ready"); };
+    if (window.webContents.isLoading()) window.webContents.once("did-finish-load", send);
+    else setTimeout(send, 600);
+}
+
+async function islandInsert(payload) {
+    if (!payload) return;
+    if (payload.kind === "clipboard" && payload.id) {
+        try {
+            const item = await history.read(String(payload.id));
+            if (item) deliverInsert(item);
+        } catch (error) {
+            console.error("读取剪贴板记录失败", error);
+        }
+        return;
+    }
+    if (payload.kind === "text" && payload.text) deliverInsert({ kind: "text", text: String(payload.text) });
+}
+
+function triggerScreenshot() {
+    if (!window || window.isDestroyed()) {
+        expandFromIsland();
+        return;
+    }
+    if (islandPanel) setIslandPanel(null);
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+    window.webContents.send("screenshot:trigger");
 }
 
 function createIsland() {
@@ -423,6 +514,7 @@ function createIsland() {
     island.setAlwaysOnTop(true, "floating");
     island.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     island.once("ready-to-show", () => { island?.showInactive(); });
+    island.on("blur", () => { if (islandPanel) setIslandPanel(null); });
     island.webContents.on("did-finish-load", () => { void refreshFeed(); });
     island.on("closed", () => { island = undefined; });
     island.webContents.on("context-menu", (event) => { event.preventDefault(); showIslandMenu(); });
@@ -437,6 +529,7 @@ function showIsland() {
     const start = { ...target, x: target.x + Math.round((target.width - 24) / 2), width: 24 };
     island.setOpacity(0);
     island.setBounds(start);
+    island.webContents.send("island:panel", null);
     void refreshFeed();
     startFeed();
     island.showInactive();
@@ -447,6 +540,7 @@ function showIsland() {
 function hideIsland() {
     stopFeed();
     animationToken += 1;
+    islandPanel = null;
     if (!island || island.isDestroyed()) return;
     island.hide();
     island.setOpacity(1);
@@ -455,12 +549,15 @@ function hideIsland() {
 function expandFromIsland() {
     hideIsland();
     if (!window || window.isDestroyed()) return;
-    if (window.isMinimized()) window.restore();
+    // 从岛展开时窗口可能仍处于最小化状态，仅 show() 在 Windows 上不会还原。
+    window.restore();
     const token = ++animationToken;
     window.setOpacity(0);
     window.show();
     window.focus();
     void tweenOpacity(window, 0, 1, 180, token);
+    // 动画可能被后续操作打断，兜底把不透明度恢复到 1，避免窗口“显示了但看不见”。
+    setTimeout(() => { if (window && !window.isDestroyed()) window.setOpacity(1); }, 260);
 }
 
 function showIslandMenu() {
@@ -565,7 +662,9 @@ async function refreshFeed() {
         todo: null,
         shelf: null,
         canvas: null,
+        clipboard: null,
     };
+    if (enabled.has("clipboard") && history) feed.clipboard = { ...history.state() };
     if (enabled.has("weather")) {
         const current = await ensureWeather();
         if (current) feed.weather = { temperature: Math.round(current.temperature), label: current.label, kind: current.kind };
@@ -612,7 +711,7 @@ function stopFeed() {
 }
 
 function registerIpc() {
-    ipcMain.handle("settings:get", () => ({ widgets: state.widgets, city: state.city, catalog: WIDGETS, cities: state.cities }));
+    ipcMain.handle("settings:get", () => ({ widgets: state.widgets, city: state.city, catalog: WIDGETS, cities: state.cities, clipboard: { paused: state.clipboardPaused, limit: 300, count: history?.state().count ?? 0 } }));
     ipcMain.handle("settings:geocode", (_event, name) => geocodeCity(name));
     ipcMain.handle("folder:pick", async (event) => {
         if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
@@ -637,7 +736,42 @@ function registerIpc() {
         return copyFolderIntoFolder(source, parent, name);
     });
     ipcMain.on("island:expand", () => { expandFromIsland(); });
-    ipcMain.on("island:resize", (_event, width) => { if (Number.isFinite(width)) placeIsland(width); });
+    ipcMain.on("island:resize", (_event, width) => { if (!islandPanel && Number.isFinite(width)) placeIsland(width); });
+    ipcMain.on("island:panel", (_event, kind) => { setIslandPanel(kind); });
+    ipcMain.on("island:insert", (_event, payload) => { void islandInsert(payload); });
+    ipcMain.handle("clipboard:list", (_event, query, kind) => history.list(String(query ?? ""), kind === "text" || kind === "image" ? kind : "all"));
+    ipcMain.handle("insert:take", () => {
+        const payload = pendingInsert;
+        pendingInsert = undefined;
+        return payload ?? null;
+    });
+    ipcMain.handle("clipboard:state", () => ({ ...history.state(), limit: 300 }));
+    ipcMain.handle("clipboard:read", (_event, id) => history.read(String(id ?? "")));
+    ipcMain.handle("clipboard:thumb", (_event, id) => history.thumb(String(id ?? "")));
+    ipcMain.handle("clipboard:copy", (_event, id) => history.copy(String(id ?? "")));
+    ipcMain.handle("clipboard:remove", (_event, id) => history.remove(String(id ?? "")));
+    ipcMain.handle("clipboard:pin", (_event, id, pinned) => history.pin(String(id ?? ""), pinned));
+    ipcMain.handle("clipboard:clear", () => history.clear());
+    ipcMain.handle("clipboard:writeText", async (_event, text) => { await clipboardApi().writeText(String(text ?? "")); return true; });
+    ipcMain.handle("clipboard:pause", (_event, paused) => {
+        state.clipboardPaused = Boolean(paused);
+        writeState();
+        history.setPaused(state.clipboardPaused);
+        return state.clipboardPaused;
+    });
+    ipcMain.handle("screenshot:copy", async (_event, buffer, meta) => {
+        const png = Buffer.from(buffer);
+        const image = nativeImage.createFromBuffer(png);
+        if (image.isEmpty()) throw new Error("截图内容无效");
+        await clipboardApi().write([new (clipboardItem())({ "image/png": new Blob([png], { type: "image/png" }) })]);
+        const size = image.getSize();
+        await history.addImage(png, size.width, size.height, "截图");
+        return true;
+    });
+    ipcMain.handle("calc:evaluate", (_event, expression) => {
+        const result = evaluate(String(expression ?? ""));
+        return { ...result, text: result.ok ? formatResult(result.value) : result.error };
+    });
     ipcMain.handle("settings:save", (_event, config) => {
         const widgets = Array.isArray(config?.widgets) ? config.widgets.filter((id) => WIDGETS.some((item) => item.id === id)) : [];
         state.widgets = widgets.length ? [...new Set(widgets)] : ["time"];
@@ -646,6 +780,10 @@ function registerIpc() {
         if (state.city !== city) {
             state.city = city;
             weatherAt = 0;
+        }
+        if (config?.clipboardPaused !== undefined) {
+            state.clipboardPaused = Boolean(config.clipboardPaused);
+            history?.setPaused(state.clipboardPaused);
         }
         writeState();
         setImmediate(() => { if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.close(); });
@@ -668,8 +806,21 @@ void app.whenReady().then(async () => {
         }
     });
     await loadState();
+    history = createClipboardHistory({
+        root: app.getPath("userData"),
+        clipboard: clipboardApi(),
+        nativeImage,
+        onChange: (payload) => {
+            if (island && !island.isDestroyed()) island.webContents.send("clipboard:changed", payload);
+            if (window && !window.isDestroyed()) window.webContents.send("clipboard:changed", payload);
+        },
+    });
+    await history.load();
+    history.setPaused(state.clipboardPaused);
+    setInterval(() => { void history.poll(); }, 700);
     registerIpc();
     Menu.setApplicationMenu(null);
+    screenshotHotkey = globalShortcut.register("CommandOrControl+Shift+S", () => { triggerScreenshot(); });
     const { values } = parseArgs({
         args: process.argv.slice(process.defaultApp ? 2 : 1), strict: false, allowPositionals: true,
         options: { "data-dir": { type: "string" }, port: { type: "string" }, "skip-plugins": { type: "boolean" } },
@@ -725,3 +876,6 @@ void app.whenReady().then(async () => {
     dialog.showErrorBox("无法启动无限画布", "请检查启动参数和应用文件后重试。");
     app.quit();
 });
+
+
+

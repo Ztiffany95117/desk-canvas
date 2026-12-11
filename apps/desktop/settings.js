@@ -5,6 +5,9 @@ const cityAdd = document.getElementById("city-add");
 const cityHint = document.getElementById("city-hint");
 const saveButton = document.getElementById("save");
 const cancelButton = document.getElementById("cancel");
+const clipboardPaused = document.getElementById("clipboard-paused");
+const clipboardHint = document.getElementById("clipboard-hint");
+const clipboardClear = document.getElementById("clipboard-clear");
 
 let catalog = [];
 let cities = [];
@@ -125,6 +128,8 @@ async function init() {
     const data = await window.settings.get();
     catalog = data.catalog ?? [];
     render(data.widgets ?? ["time"], data.cities ?? [], data.city ?? "");
+    clipboardPaused.checked = Boolean(data.clipboard?.paused);
+    clipboardHint.textContent = `已记录 ${data.clipboard?.count ?? 0} 条，上限 ${data.clipboard?.limit ?? 300} 条。`;
 }
 
 cityAdd.addEventListener("click", () => void addCity());
@@ -142,11 +147,16 @@ saveButton.addEventListener("click", async () => {
     if (!widgets.length) widgets.push("time");
     saveButton.disabled = true;
     try {
-        const saved = await window.settings.save({ widgets, city: citySelect.value, cities });
+        const saved = await window.settings.save({ widgets, city: citySelect.value, cities, clipboardPaused: clipboardPaused.checked });
         if (!saved) saveButton.disabled = false;
     } catch {
         saveButton.disabled = false;
     }
+});
+
+clipboardClear.addEventListener("click", async () => {
+    await window.settings.clearClipboard();
+    clipboardHint.textContent = "已清空剪贴板历史。";
 });
 
 cancelButton.addEventListener("click", () => void window.settings.close());
