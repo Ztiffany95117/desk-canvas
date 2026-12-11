@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { canvasWidgets } from "@infinite-canvas/plugin-sdk/builtin";
 import type { CanvasSession, CanvasTheme, CanvasWidgetRect, PluginCanvasWidget, PluginContext } from "@infinite-canvas/plugin-sdk";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
@@ -20,6 +20,16 @@ type WidgetCallbacks = {
     onHide: (id: string) => void;
     onReset: (id: string, rect: CanvasWidgetRect) => void;
 };
+
+/** 窗口变窄时把浮窗留在可视区内（只影响显示，不改存储的位置）。 */
+function fitRect(rect: CanvasWidgetRect, size: { width: number; height: number }): CanvasWidgetRect {
+    if (!size.width || !size.height) return rect;
+    return {
+        ...rect,
+        x: Math.min(Math.max(rect.x, 0), Math.max(size.width - rect.width, 0)),
+        y: Math.min(Math.max(rect.y, 0), Math.max(size.height - rect.height, 0)),
+    };
+}
 
 /** 单个浮窗。memo 隔离父级重渲染（例如平移画布逐帧刷新快照），避免插件内容闪烁。 */
 const WidgetFrame = memo(function WidgetFrame({ id, title, icon, rect, theme, ctx, Content, callbacks }: {
@@ -61,6 +71,17 @@ export const CanvasPluginWidgets = memo(function CanvasPluginWidgets({ session }
     const items = useMemo<WidgetItem[]>(() => getPluginContributions(canvasWidgets, binding), [binding, revision]);
 
     const containerRef = useRef<HTMLDivElement>(null);
+    const [size, setSize] = useState({ width: 0, height: 0 });
+
+    useEffect(() => {
+        const element = containerRef.current;
+        if (!element) return;
+        const sync = () => setSize({ width: element.clientWidth, height: element.clientHeight });
+        sync();
+        const observer = new ResizeObserver(sync);
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, []);
 
     const patch = useCallback((id: string, next: { rect?: CanvasWidgetRect; hidden?: boolean }) => {
         patchWidgetState(session.projectId, id, next);
@@ -120,14 +141,14 @@ export const CanvasPluginWidgets = memo(function CanvasPluginWidgets({ session }
             if (state?.hidden) return null;
             if (item.dock === "bottom") {
                 return <section key={entry.id} data-widget-id={entry.id} data-widget-dock="bottom"
-                    className="pointer-events-auto absolute bottom-[76px] left-1/2 w-fit max-w-[min(720px,calc(100%-40px))] -translate-x-1/2 overflow-hidden rounded-xl border px-2.5 py-1.5 shadow-xl"
-                    style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
+                    className="pointer-events-auto absolute bottom-[92px] w-fit max-w-[min(720px,calc(100%-40px))] overflow-hidden rounded-xl border px-2.5 py-1.5 shadow-xl"
+                    style={{ left: 300, right: 16, marginInline: "auto", background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
                     <PluginBoundary pluginId={ctx.id} contributionId={`builtin:canvas-widgets/${entry.id}`} callbackName="Content" resetKey={`${ctx.id}:${entry.id}`}>
                         <item.Content ctx={ctx} />
                     </PluginBoundary>
                 </section>;
             }
-            return <WidgetFrame key={entry.id} id={entry.id} title={item.title} icon={item.icon} rect={state?.rect ?? item.defaultRect}
+            return <WidgetFrame key={entry.id} id={entry.id} title={item.title} icon={item.icon} rect={fitRect(state?.rect ?? item.defaultRect, size)}
                 theme={theme} ctx={ctx} Content={item.Content} callbacks={callbacks} />;
         })}
         {hidden.length > 0 ? <div className="pointer-events-auto absolute right-3 top-16 flex flex-col gap-1">

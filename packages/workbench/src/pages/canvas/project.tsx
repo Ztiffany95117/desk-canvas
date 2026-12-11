@@ -1,7 +1,5 @@
 import { models } from "@workbench/services/api/models/runtime";
 import { PluginPanels } from "@workbench/components/plugins/plugin-contributions";
-import { ASSET_DRAG_TYPE, toCanvasAssetInput } from "@workbench/lib/asset-utils";
-import { useAssetStore } from "@workbench/stores/use-asset-store";
 import { getPluginErrorMessage, PluginError } from "@infinite-canvas/shared/plugins";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type SetStateAction } from "react";
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
@@ -1098,15 +1096,6 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const handleDrop = useCallback(
         (event: ReactDragEvent<HTMLDivElement>) => {
             event.preventDefault();
-            const assetId = event.dataTransfer.getData(ASSET_DRAG_TYPE);
-            const asset = assetId ? useAssetStore.getState().assets.find((item) => item.id === assetId) : undefined;
-            if (asset) {
-                const assetPosition = screenToCanvas(event.clientX, event.clientY);
-                void executeCommand(canvasInsertAsset, { asset: toCanvasAssetInput(asset), position: assetPosition }, commandOptions).catch((error) => {
-                    if (!commandOptions.scope.signal.aborted) toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error);
-                });
-                return;
-            }
             const files = Array.from(event.dataTransfer.files).filter(
                 (item) => item.type.startsWith("image/") || item.type.startsWith("video/") || isAudioFile(item),
             );

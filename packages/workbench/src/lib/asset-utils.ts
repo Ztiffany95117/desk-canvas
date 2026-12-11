@@ -1,9 +1,6 @@
 import type { CanvasAssetInput } from "@infinite-canvas/plugin-sdk";
 import type { Asset } from "@workbench/stores/use-asset-store";
 
-/** 资产卡片拖到画布时携带的资产 id，避免和系统文件拖拽混淆。 */
-export const ASSET_DRAG_TYPE = "application/x-infinite-canvas-asset";
-
 /** 本地播放/显示地址属于宿主，正文、备注和插件元数据里的同名字段属于资产。 */
 export function serializeAsset(asset: Asset): Asset {
     const coverUrl = asset.coverUrl.startsWith("blob:") ? "" : asset.coverUrl;
