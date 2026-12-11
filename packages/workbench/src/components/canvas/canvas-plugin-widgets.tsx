@@ -16,10 +16,27 @@ type WidgetItem = {
 
 type WidgetCallbacks = {
     onMove: (id: string, rect: CanvasWidgetRect, event: React.PointerEvent) => void;
-    onResize: (id: string, rect: CanvasWidgetRect, event: React.PointerEvent) => void;
+    onResize: (id: string, rect: CanvasWidgetRect, event: React.PointerEvent, dir: ResizeDir) => void;
     onHide: (id: string) => void;
     onReset: (id: string, rect: CanvasWidgetRect) => void;
 };
+
+type ResizeDir = "n" | "s" | "e" | "w" | "nw" | "ne" | "sw" | "se";
+
+/** 八向缩放手柄：四条边 + 四个角，贴着浮窗内沿摆放，颜色跟随主题边框。 */
+const RESIZE_HANDLES: [ResizeDir, string][] = [
+    ["n", "left-2 right-2 top-0 h-2 cursor-ns-resize"],
+    ["s", "left-2 right-2 bottom-0 h-2 cursor-ns-resize"],
+    ["w", "top-2 bottom-2 left-0 w-2 cursor-ew-resize"],
+    ["e", "top-2 bottom-2 right-0 w-2 cursor-ew-resize"],
+    ["nw", "left-0 top-0 h-3 w-3 cursor-nwse-resize"],
+    ["ne", "right-0 top-0 h-3 w-3 cursor-nesw-resize"],
+    ["sw", "left-0 bottom-0 h-3 w-3 cursor-nesw-resize"],
+    ["se", "right-0 bottom-0 h-3 w-3 cursor-nwse-resize"],
+];
+
+const MIN_WIDGET_WIDTH = 180;
+const MIN_WIDGET_HEIGHT = 140;
 
 /** 窗口变窄时把浮窗留在可视区内（只影响显示，不改存储的位置）。 */
 function fitRect(rect: CanvasWidgetRect, size: { width: number; height: number }): CanvasWidgetRect {
@@ -42,7 +59,7 @@ const WidgetFrame = memo(function WidgetFrame({ id, title, icon, rect, theme, ct
     Content: PluginCanvasWidget["Content"];
     callbacks: WidgetCallbacks;
 }) {
-    return <section data-widget-id={id} className="pointer-events-auto absolute flex flex-col overflow-hidden rounded-xl border shadow-2xl data-[snapped=true]:ring-1 data-[snapped=true]:ring-primary"
+    return <section data-widget-id={id} className="group pointer-events-auto absolute flex flex-col overflow-hidden rounded-xl border shadow-2xl data-[snapped=true]:ring-1 data-[snapped=true]:ring-primary"
         style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
         <header className="flex cursor-move select-none items-center gap-2 border-b px-3 py-2 text-[12px] font-medium" style={{ borderColor: theme.toolbar.border }}
             onPointerDown={(event) => callbacks.onMove(id, rect, event)}
@@ -58,7 +75,8 @@ const WidgetFrame = memo(function WidgetFrame({ id, title, icon, rect, theme, ct
                 <Content ctx={ctx} />
             </PluginBoundary>
         </div>
-        <span className="absolute bottom-0 right-0 h-3 w-3 cursor-nwse-resize" title="拖动缩放" onPointerDown={(event) => callbacks.onResize(id, rect, event)} />
+        {RESIZE_HANDLES.map(([dir, className]) => <span key={dir} title="拖动缩放" className={`pointer-events-none absolute rounded-full opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 ${className}`}
+            style={{ background: theme.toolbar.border }} onPointerDown={(event) => callbacks.onResize(id, rect, event, dir)} />)}
     </section>;
 });
 
@@ -87,7 +105,7 @@ export const CanvasPluginWidgets = memo(function CanvasPluginWidgets({ session }
         patchWidgetState(session.projectId, id, next);
     }, [session.projectId]);
 
-    const drag = useCallback((id: string, rect: CanvasWidgetRect, event: React.PointerEvent, mode: "move" | "resize") => {
+    const drag = useCallback((id: string, rect: CanvasWidgetRect, event: React.PointerEvent, mode: "move" | "resize", dir?: ResizeDir) => {
         event.preventDefault();
         event.stopPropagation();
         const start = { x: event.clientX, y: event.clientY };
@@ -114,7 +132,21 @@ export const CanvasPluginWidgets = memo(function CanvasPluginWidgets({ session }
                 patch(id, { rect: { ...origin, x, y } });
                 return;
             }
-            patch(id, { rect: { ...origin, width: Math.min(Math.max(180, origin.width + dx), Math.max(width - origin.x, 180)), height: Math.min(Math.max(140, origin.height + dy), Math.max(height - origin.y, 140)) } });
+            const handle = dir ?? "se";
+            let x = origin.x;
+            let y = origin.y;
+            let nextWidth = origin.width;
+            let nextHeight = origin.height;
+            if (handle.includes("e")) nextWidth = Math.max(MIN_WIDGET_WIDTH, origin.width + dx);
+            if (handle.includes("s")) nextHeight = Math.max(MIN_WIDGET_HEIGHT, origin.height + dy);
+            if (handle.includes("w")) { nextWidth = Math.max(MIN_WIDGET_WIDTH, origin.width - dx); x = origin.x + origin.width - nextWidth; }
+            if (handle.includes("n")) { nextHeight = Math.max(MIN_WIDGET_HEIGHT, origin.height - dy); y = origin.y + origin.height - nextHeight; }
+            // 拖到容器外时收回到可视区，避免浮窗缩到看不见。
+            x = Math.min(Math.max(x, 0), Math.max(width - nextWidth, 0));
+            y = Math.min(Math.max(y, 0), Math.max(height - nextHeight, 0));
+            if (width) nextWidth = Math.min(nextWidth, Math.max(width - x, MIN_WIDGET_WIDTH));
+            if (height) nextHeight = Math.min(nextHeight, Math.max(height - y, MIN_WIDGET_HEIGHT));
+            patch(id, { rect: { x, y, width: nextWidth, height: nextHeight } });
         };
         const up = () => {
             if (element?.dataset.snapped) delete element.dataset.snapped;
@@ -127,7 +159,7 @@ export const CanvasPluginWidgets = memo(function CanvasPluginWidgets({ session }
 
     const callbacks = useMemo<WidgetCallbacks>(() => ({
         onMove: (id, rect, event) => drag(id, rect, event, "move"),
-        onResize: (id, rect, event) => drag(id, rect, event, "resize"),
+        onResize: (id, rect, event, dir) => drag(id, rect, event, "resize", dir),
         onHide: (id) => patch(id, { hidden: true }),
         onReset: (id, rect) => patch(id, { rect }),
     }), [drag, patch]);

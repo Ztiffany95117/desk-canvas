@@ -32,19 +32,24 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
         startedOnBackground: false,
     });
     const scaleRef = useRef(viewport.k);
+    const viewportRef = useRef(viewport);
     const frameRef = useRef<number | null>(null);
     const nextViewportRef = useRef<ViewportTransform | null>(null);
+    const wheelRef = useRef<{ factor: number; x: number; y: number } | null>(null);
+    const wheelFrameRef = useRef<number | null>(null);
     const [isSpacePressed, setIsSpacePressed] = useState(false);
     const [isControlPressed, setIsControlPressed] = useState(false);
     const [isPanning, setIsPanning] = useState(false);
 
     useEffect(() => {
         scaleRef.current = viewport.k;
-    }, [viewport.k]);
+        viewportRef.current = viewport;
+    }, [viewport]);
 
     useEffect(
         () => () => {
             if (frameRef.current) cancelAnimationFrame(frameRef.current);
+            if (wheelFrameRef.current) cancelAnimationFrame(wheelFrameRef.current);
         },
         [],
     );
@@ -96,21 +101,31 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
         // Portal 的 React 事件会沿组件树回到画布；只有画布 DOM 内的事件才调整视口。
         if (!target || !event.currentTarget.contains(target) || target.closest(navigationBoundary)) return;
 
-        const delta = -event.deltaY;
-        const factor = Math.pow(1.1, delta / 100);
-        const newScale = Math.min(Math.max(viewport.k * factor, 0.05), 5);
         const rect = containerRef.current?.getBoundingClientRect();
         if (!rect) return;
 
-        const mouseX = event.clientX - rect.left;
-        const mouseY = event.clientY - rect.top;
-        const worldX = (mouseX - viewport.x) / viewport.k;
-        const worldY = (mouseY - viewport.y) / viewport.k;
-
-        onViewportChange({
-            x: mouseX - worldX * newScale,
-            y: mouseY - worldY * newScale,
-            k: newScale,
+        // 高频滚轮按帧合并：一帧只算一次视口，避免每个事件都走命令与整树重渲染。
+        const pending = wheelRef.current;
+        wheelRef.current = {
+            factor: (pending?.factor ?? 1) * Math.pow(1.1, -event.deltaY / 100),
+            x: event.clientX - rect.left,
+            y: event.clientY - rect.top,
+        };
+        if (wheelFrameRef.current) return;
+        wheelFrameRef.current = requestAnimationFrame(() => {
+            wheelFrameRef.current = null;
+            const next = wheelRef.current;
+            wheelRef.current = null;
+            if (!next) return;
+            const current = viewportRef.current;
+            const newScale = Math.min(Math.max(current.k * next.factor, 0.05), 5);
+            const worldX = (next.x - current.x) / current.k;
+            const worldY = (next.y - current.y) / current.k;
+            onViewportChange({
+                x: next.x - worldX * newScale,
+                y: next.y - worldY * newScale,
+                k: newScale,
+            });
         });
     };
 
@@ -229,7 +244,7 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
         >
             <CanvasGrid viewport={viewport} mode={backgroundMode} />
             <div
-                className="absolute origin-top-left"
+                className="absolute origin-top-left will-change-transform [contain:layout_style]"
                 style={{
                     transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.k})`,
                 }}
