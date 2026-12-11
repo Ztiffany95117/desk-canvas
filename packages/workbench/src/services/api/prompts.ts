@@ -48,9 +48,24 @@ type SourceCache = PromptSourceStatus & {
 
 const cacheTtlMs = 1000 * 60 * 60;
 const refreshFailure = "提示词来源更新失败，请检查来源地址后重试。";
+const SOURCE_TIMEOUT_MS = 8000;
+const MAX_PARALLEL_SOURCES = 3;
 const promptCacheStore = localforage.createInstance({ name: appDatabase, storeName: "prompt_cache" });
 const loadingSources = new Map<PromptSource, Promise<PromptSourceRefreshResult | null>>();
-let refreshQueue = Promise.resolve();
+let activeSources = 0;
+const waitingSources: (() => void)[] = [];
+
+// 拉取远程来源要并发，串行会让第一条卡住时后面的全部排队，主页的素材区会一直空着。
+async function withSourceSlot<T>(run: () => Promise<T>): Promise<T> {
+    if (activeSources >= MAX_PARALLEL_SOURCES) await new Promise<void>((resolve) => waitingSources.push(resolve));
+    activeSources += 1;
+    try {
+        return await run();
+    } finally {
+        activeSources -= 1;
+        waitingSources.shift()?.();
+    }
+}
 
 function enabledSources() {
     return usePromptSourceStore.getState().sources.filter((source) => source.enabled);
@@ -94,7 +109,7 @@ async function refreshSourceRecord(source: PromptSource): Promise<PromptSourceRe
         let lastSuccessAt: string;
         let lastError = "";
         try {
-            items = withSourceMeta(source, await runPromptSource(source, { signal: request.signal }));
+            items = withSourceMeta(source, await runPromptSource(source, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(SOURCE_TIMEOUT_MS)]) }));
             fetchedAt = Date.now();
             lastSuccessAt = new Date(fetchedAt).toISOString();
         } catch (error) {
@@ -117,9 +132,8 @@ async function refreshSourceRecord(source: PromptSource): Promise<PromptSourceRe
 function getOrStartRefresh(source: PromptSource) {
     const current = loadingSources.get(source);
     if (current) return current;
-    // 手动刷新、定时刷新和缓存更新共用队列，为本地数据与画布连接留出通道。
-    const loading = refreshQueue.then(() => refreshSourceRecord(source)).finally(() => loadingSources.delete(source));
-    refreshQueue = loading.then(() => undefined, () => undefined);
+    // 单个来源最多等 8 秒：远端不可达时返回缓存（或空），不要让主页一直停在骨架屏。
+    const loading = withSourceSlot(() => refreshSourceRecord(source).finally(() => loadingSources.delete(source)));
     loadingSources.set(source, loading);
     return loading;
 }
