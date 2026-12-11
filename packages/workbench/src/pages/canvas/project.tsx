@@ -38,6 +38,8 @@ import { CanvasSession } from "@workbench/lib/canvas/canvas-session";
 import { canvasApply, canvasUndo, canvasRedo, canvasSelect, canvasViewport, canvasFocusNode, canvasDeleteNodes, canvasGroupNodes, canvasUngroupNodes, commands, nodePreviewImage, canvasImportMedia, canvasInsertAsset } from "@infinite-canvas/plugin-sdk/builtin";
 import type { CanvasAssetInput, CommandContext, PluginCommand } from "@infinite-canvas/plugin-sdk";
 import { executeCommand } from "@workbench/lib/plugins/commands";
+import { insertClipboardEntry } from "@workbench/lib/canvas/canvas-screenshot";
+import { clipboardBridge, insertBridge, type DesktopInsertPayload } from "@workbench/lib/desktop-bridge";
 import { registerChangedCanvasAssets } from "@workbench/lib/canvas/register-canvas-asset";
 import { builtinPlugin, pluginRegistry, workspaceBinding } from "@workbench/lib/plugins/registry";
 import { readImageBlob } from "@workbench/services/image-storage";
@@ -200,6 +202,23 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
     const { view, hoverNodeId, canvasTool, isMiniMapOpen } = useCanvasView(session, containerRef, setContextMenu);
     useLayoutEffect(() => view ? registerCanvasViewCommands(session, view) : undefined, [session, view]);
+
+    // 桌面端：灵动岛/剪贴板把文本送进当前画布。
+    useEffect(() => {
+        if (!view) return;
+        const bridge = insertBridge();
+        const insert = (payload: DesktopInsertPayload) => {
+            const pending = payload.kind === "clipboard"
+                ? clipboardBridge()?.read(payload.id) ?? Promise.resolve(null)
+                : Promise.resolve(payload);
+            void pending.then((entry) => entry ? insertClipboardEntry(session, view, entry) : undefined).catch((error) => {
+                if (!session.signal.aborted) void toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error);
+            });
+        };
+        const take = () => { void bridge?.take().then((payload) => { if (payload) insert(payload); }); };
+        take();
+        return bridge?.onReady(take);
+    }, [session, view]);
     const [nodeCreatePosition, setNodeCreatePosition] = useState<Position | null>(null);
     const [assetPickerOpen, setAssetPickerOpen] = useState(false);
     const [toolbarNodeId, setToolbarNodeId] = useState<string | null>(null);

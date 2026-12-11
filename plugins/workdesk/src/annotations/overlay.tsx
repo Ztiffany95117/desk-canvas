@@ -363,7 +363,7 @@ export function AnnotationOverlay({ ctx, view }: { ctx: PluginContext; view: Can
         </g>;
     };
 
-    return <svg ref={svgRef} style={{ position: "absolute", overflow: "visible", left: -SPAN, top: -SPAN, width: SPAN * 2, height: SPAN * 2, pointerEvents: state.tool === "select" ? "none" : "auto", cursor: state.tool === "select" ? undefined : "crosshair" }} onPointerDown={startDraw}>
+    return <svg ref={svgRef} data-workdesk-annotations="true" style={{ position: "absolute", overflow: "visible", left: -SPAN, top: -SPAN, width: SPAN * 2, height: SPAN * 2, pointerEvents: state.tool === "select" ? "none" : "auto", cursor: state.tool === "select" ? undefined : "crosshair" }} onPointerDown={startDraw}>
         <g transform={`translate(${SPAN}, ${SPAN})`}>
             {state.items.filter((item) => item.id !== editing?.id).map((item) => [
                 shape(item, item.id === state.selectedId),
