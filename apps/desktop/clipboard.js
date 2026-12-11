@@ -26,6 +26,7 @@ export function createClipboardHistory({ root, clipboard, ClipboardItem, nativeI
     // 自己写剪贴板后系统会重新编码图片，轮询拿到的字节和写入的不同，会重复记一条。
     let skipPollUntil = 0;
     let lastImage = { width: 0, height: 0, at: 0 };
+    let lastFinger = "";
     let writeTimer;
     let disposed = false;
     const thumbs = new Map();
@@ -90,17 +91,31 @@ export function createClipboardHistory({ root, clipboard, ClipboardItem, nativeI
         return promote({ id: digest, hash: digest, kind: "text", text, bytes: Buffer.byteLength(text, "utf8"), createdAt: Date.now(), pinned: false, source });
     }
 
+    // 系统写回剪贴板时会重新编码 PNG，字节哈希不同但像素相同；用位图指纹判断是不是同一张图。
+    function fingerprint(buffer) {
+        try {
+            const image = nativeImage.createFromBuffer(buffer);
+            if (image.isEmpty()) return "";
+            const size = image.getSize();
+            return createHash("sha1").update(image.toBitmap()).update(`${size.width}x${size.height}`).digest("hex");
+        } catch {
+            return "";
+        }
+    }
+
     async function addImage(buffer, width, height, source) {
         const digest = hash(buffer);
+        const finger = fingerprint(buffer);
         lastHash = digest;
+        lastFinger = finger;
         skipPollUntil = Date.now() + 1500;
         lastImage = { width, height, at: Date.now() };
         const file = `${digest}.png`;
-        const existing = items.find((item) => item.hash === digest);
+        const existing = items.find((item) => item.hash === digest || (finger && item.finger === finger));
         if (existing) return promote({ ...existing, createdAt: Date.now() });
         await mkdir(images, { recursive: true });
         await writeFile(join(images, file), buffer);
-        return promote({ id: digest, hash: digest, kind: "image", file, width, height, bytes: buffer.length, createdAt: Date.now(), pinned: false, source });
+        return promote({ id: digest, hash: digest, finger, kind: "image", file, width, height, bytes: buffer.length, createdAt: Date.now(), pinned: false, source });
     }
 
     async function poll() {
@@ -125,6 +140,7 @@ export function createClipboardHistory({ root, clipboard, ClipboardItem, nativeI
             if (!image) return;
             const png = Buffer.from(await (await image.getType("image/png")).arrayBuffer());
             if (!png.length || png.length > MAX_IMAGE || hash(png) === lastHash) return;
+            if (lastFinger && fingerprint(png) === lastFinger) return;
             const { width, height } = pngSize(png);
             if (lastImage.at && Date.now() - lastImage.at < 4000 && width === lastImage.width && height === lastImage.height) return;
             await addImage(png, width, height);
@@ -147,6 +163,7 @@ export function createClipboardHistory({ root, clipboard, ClipboardItem, nativeI
             await clipboard.write([new ClipboardItem({ "image/png": new Blob([data], { type: "image/png" }) })]);
         }
         lastHash = item.hash;
+        lastFinger = item.finger ?? "";
         promote({ ...item, createdAt: Date.now() });
         return true;
     }
