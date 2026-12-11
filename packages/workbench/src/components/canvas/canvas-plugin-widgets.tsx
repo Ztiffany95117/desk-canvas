@@ -120,7 +120,7 @@ export const CanvasPluginWidgets = memo(function CanvasPluginWidgets({ session }
             if (state?.hidden) return null;
             if (item.dock === "bottom") {
                 return <section key={entry.id} data-widget-id={entry.id} data-widget-dock="bottom"
-                    className="pointer-events-auto absolute bottom-[76px] left-1/2 w-[min(720px,calc(100%-40px))] -translate-x-1/2 overflow-hidden rounded-xl border px-3 py-2 shadow-xl"
+                    className="pointer-events-auto absolute bottom-[76px] left-1/2 w-fit max-w-[min(720px,calc(100%-40px))] -translate-x-1/2 overflow-hidden rounded-xl border px-2.5 py-1.5 shadow-xl"
                     style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
                     <PluginBoundary pluginId={ctx.id} contributionId={`builtin:canvas-widgets/${entry.id}`} callbackName="Content" resetKey={`${ctx.id}:${entry.id}`}>
                         <item.Content ctx={ctx} />

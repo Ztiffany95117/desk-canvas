@@ -277,10 +277,10 @@ window.addEventListener("canvas:files-drop", onFiles);
 
 ### 停靠式浮窗
 
-`canvasWidgets` 的值可以加 `dock: "bottom"`，浮窗会固定停靠在画布底部工具条上方：没有标题栏，不能拖动或缩放，内容宽度上限 720px。适合批注这类需要一直显示的工具条。
+`canvasWidgets` 的值可以加 `dock: "bottom"`，浮窗会固定停靠在画布底部工具条上方：没有标题栏，不能拖动或缩放，宽度按内容自适应、上限 720px，窗口变窄时内容自动换行。适合批注这类需要一直显示的工具条。
 
 ```ts
-builtinPlugin.extensions.contribute(canvasWidgets, { id: "my-plugin:annotations", value: { title: "批注", dock: "bottom", defaultRect: { x: 0, y: 0, width: 720, height: 72 }, Content } });
+builtinPlugin.extensions.contribute(canvasWidgets, { id: "my-plugin:annotations", value: { title: "批注", dock: "bottom", defaultRect: { x: 0, y: 0, width: 420, height: 72 }, Content } });
 ```
 
 ### 桌面版路径访问

@@ -59,14 +59,14 @@ export const workdeskCss = `
 .wd-swatch { width: 18px; height: 18px; border-radius: 999px; border: 2px solid transparent; cursor: pointer; padding: 0; }
 .wd-swatch[data-active="true"] { border-color: var(--foreground); }
 .wd-anno-dock { display: flex; flex-direction: column; gap: 4px; }
-.wd-anno-row { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.wd-anno-row { display: flex; align-items: center; gap: 8px; row-gap: 6px; flex-wrap: wrap; }
 .wd-anno-tools { display: flex; align-items: center; gap: 2px; }
 .wd-anno-tools .wd-tool { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 7px; }
 .wd-anno-colors { display: flex; align-items: center; gap: 5px; }
 .wd-anno-colors .wd-swatch { width: 15px; height: 15px; border-width: 1px; }
 .wd-anno-sep { width: 1px; height: 16px; flex: 0 0 auto; background: currentColor; opacity: 0.12; }
 .wd-anno-value { min-width: 16px; text-align: right; }
-.wd-anno-dock .wd-range { flex: 0 1 160px; }
+.wd-anno-dock .wd-range { flex: 1 1 120px; min-width: 90px; }
 .wd-anno-dock .wd-tool:disabled { opacity: 0.4; cursor: not-allowed; }
 .wd-dot { width: 8px; height: 8px; border-radius: 999px; flex: 0 0 auto; }
 .wd-btn { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 7px; border: 1px solid var(--border); background: transparent; color: var(--foreground); font-size: 12px; cursor: pointer; }

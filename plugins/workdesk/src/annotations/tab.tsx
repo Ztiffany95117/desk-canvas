@@ -39,7 +39,6 @@ export function AnnotationTab({ ctx }: { ctx: PluginContext }) {
             <span className="wd-dim">{brush ? "粗细" : "线宽"}</span>
             <input className="wd-range" type="range" min={1} max={max} value={Math.min(state.width, max)} aria-label={brush ? "画笔粗细" : "线宽"} onChange={(event) => setAnnotationState({ width: Number(event.target.value) })} />
             <span className="wd-dim wd-anno-value">{Math.min(state.width, max)}</span>
-            <span className="wd-grow" />
             <span className="wd-dim">{state.items.length} 条</span>
             <button type="button" className="wd-tool" style={{ flex: "0 0 auto", flexDirection: "row", gap: 4, padding: "4px 8px" }} disabled={state.items.length === 0} onClick={() => { clearAnnotations(); saveAnnotations(ctx); }}>
                 <Trash2 size={13} />清空
