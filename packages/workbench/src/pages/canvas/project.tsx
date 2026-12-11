@@ -1288,10 +1288,20 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                         size={size}
                         showToolbar={!isNodeDragging && !isNodeResizing}
                         onCompare={(nodeIds) => setCompareNodeIds(nodeIds)}
-                        onArrange={(nodeIds) => {
+                        onArrange={(nodeIds, mode) => {
                             const ids = new Set(nodeIds);
-                            const items = arrangeNodes(session.getSnapshot().nodes.filter((node) => ids.has(node.id)));
-                            if (items.length >= 2) commitCanvas([{ type: "move_nodes", items }]);
+                            const nodes = session.getSnapshot().nodes.filter((node) => ids.has(node.id));
+                            const items = arrangeNodes(nodes, mode);
+                            if (items.length < 2) return;
+                            const ops: CanvasDocumentOp[] = [{ type: "move_nodes", items: items.map(({ id, x, y }) => ({ id, x, y })) }];
+                            for (const item of items) {
+                                if (item.width === undefined || item.height === undefined) continue;
+                                const node = nodes.find((entry) => entry.id === item.id);
+                                // 文件夹卡片恢复默认尺寸时顺手收起，避免小卡片里塞着展开的目录。
+                                const metadata = item.folder && node?.metadata ? { ...node.metadata, expanded: false } : undefined;
+                                ops.push({ type: "update_node", id: item.id, patch: { width: item.width, height: item.height }, metadata });
+                            }
+                            commitCanvas(ops);
                         }}
                     />
                 ) : null}

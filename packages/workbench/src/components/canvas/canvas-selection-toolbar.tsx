@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Images, LayoutGrid, Puzzle } from "lucide-react";
+import { ChevronDown, Images, LayoutGrid, Puzzle } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@infinite-canvas/plugin-sdk/ui/tooltip";
 import type { PluginMenuItem } from "@infinite-canvas/plugin-sdk";
 
@@ -7,10 +7,18 @@ import { nodeBounds } from "@infinite-canvas/shared/canvas/ops/groups";
 import { usePluginMenu } from "@workbench/hooks/use-plugin-menu";
 import { CanvasNodeType, type CanvasNodeData } from "@infinite-canvas/shared/canvas/schema/canvas";
 import type { ViewportTransform } from "@workbench/types/canvas";
+import type { ArrangeMode } from "@workbench/lib/canvas/arrange-nodes";
 
 const SELECTION_PAD = 14;
 
-export function CanvasSelectionToolbar({ nodes, viewport, size, showToolbar, onCompare, onArrange }: { nodes: CanvasNodeData[]; viewport: ViewportTransform; size: { width: number; height: number }; showToolbar: boolean; onCompare?: (nodeIds: string[]) => void; onArrange?: (nodeIds: string[]) => void }) {
+const ARRANGE_OPTIONS: readonly { mode: ArrangeMode; title: string; hint: string }[] = [
+    { mode: "grid", title: "网格整理", hint: "铺成等宽格网，列数随数量自适应" },
+    { mode: "type", title: "分类整理", hint: "按文件夹、图片、视频、音频、文本分带" },
+    { mode: "column", title: "对齐整理 · 按列", hint: "保留列的先后，列内从上往下排" },
+    { mode: "row", title: "对齐整理 · 按行", hint: "保留行的先后，行内从左往右排" },
+];
+
+export function CanvasSelectionToolbar({ nodes, viewport, size, showToolbar, onCompare, onArrange }: { nodes: CanvasNodeData[]; viewport: ViewportTransform; size: { width: number; height: number }; showToolbar: boolean; onCompare?: (nodeIds: string[]) => void; onArrange?: (nodeIds: string[], mode: ArrangeMode) => void }) {
     const { items, theme, execute, renderItemContent } = usePluginMenu({ location: "canvas.selectionToolbar", nodeIds: nodes.map((node) => node.id) }, []);
     const toolbar = useRef<HTMLDivElement>(null);
     const [toolbarWidth, setToolbarWidth] = useState(0);
@@ -66,13 +74,62 @@ export function CanvasSelectionToolbar({ nodes, viewport, size, showToolbar, onC
                     onMouseDown={(event) => event.stopPropagation()}
                     onPointerDown={(event) => event.stopPropagation()}
                 >
-                    <TooltipProvider delayDuration={200} skipDelayDuration={0}>{showArrange ? <SelectionAction item={{ id: "builtin:arrange", type: "action", title: "整理", tooltip: "按网格整理选中的内容", icon: <LayoutGrid className="size-4" />, run: () => undefined }} onClick={() => onArrange?.(nodes.map((node) => node.id))} /> : null}{showCompare ? <SelectionAction item={{ id: "builtin:compare", type: "action", title: "对比", tooltip: "对比选中的图片", icon: <Images className="size-4" />, run: () => undefined }} onClick={() => onCompare?.(imageIds)} /> : null}{items.map((item) => item.type === "separator"
+                    <TooltipProvider delayDuration={200} skipDelayDuration={0}>{showArrange ? <ArrangeMenu theme={theme} onPick={(mode) => onArrange?.(nodes.map((node) => node.id), mode)} /> : null}{showCompare ? <SelectionAction item={{ id: "builtin:compare", type: "action", title: "对比", tooltip: "对比选中的图片", icon: <Images className="size-4" />, run: () => undefined }} onClick={() => onCompare?.(imageIds)} /> : null}{items.map((item) => item.type === "separator"
                         ? <div key={item.id} role="separator" className="mx-1 h-5 border-l" style={{ borderColor: theme.toolbar.border }} />
                         : item.type === "content" ? <div key={item.id} className="inline-flex min-w-0 items-center" data-canvas-content={item.id}>{renderItemContent(item)}</div>
                         : <SelectionAction key={item.id} item={item} onClick={() => execute(item)} />)}</TooltipProvider>
                 </div>
             ) : null}
         </>
+    );
+}
+
+function ArrangeMenu({ theme, onPick }: { theme: { toolbar: { panel: string; border: string; item: string } }; onPick: (mode: ArrangeMode) => void }) {
+    const [open, setOpen] = useState(false);
+    return (
+        <div className="relative" data-canvas-no-zoom>
+            <button
+                type="button"
+                className="group relative flex h-12 items-center whitespace-nowrap px-1.5"
+                aria-label="整理"
+                aria-haspopup="menu"
+                aria-expanded={open}
+                data-canvas-action="builtin:arrange"
+                onClick={() => setOpen((current) => !current)}
+            >
+                <span className="flex h-9 items-center gap-2 rounded-lg px-2.5 transition group-hover:bg-black/5 group-aria-expanded:bg-black/5 dark:group-hover:bg-white/10 dark:group-aria-expanded:bg-white/10 [&>svg]:size-4">
+                    <LayoutGrid className="size-4" />
+                    <span>整理</span>
+                    <ChevronDown className="size-3.5 opacity-60" />
+                </span>
+            </button>
+            {open ? (
+                <>
+                    <button type="button" aria-label="关闭整理菜单" className="fixed inset-0 z-[80] cursor-default" onClick={() => setOpen(false)} />
+                    <div
+                        role="menu"
+                        className="absolute left-0 top-full z-[90] mt-1 w-60 overflow-hidden rounded-xl border py-1 text-[13px] shadow-[0_12px_32px_rgba(15,23,42,.18)]"
+                        style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.item }}
+                    >
+                        {ARRANGE_OPTIONS.map((option) => (
+                            <button
+                                key={option.mode}
+                                type="button"
+                                role="menuitem"
+                                className="flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left transition hover:bg-black/5 dark:hover:bg-white/10"
+                                onClick={() => {
+                                    setOpen(false);
+                                    onPick(option.mode);
+                                }}
+                            >
+                                <span>{option.title}</span>
+                                <span className="text-[11px] opacity-60">{option.hint}</span>
+                            </button>
+                        ))}
+                    </div>
+                </>
+            ) : null}
+        </div>
     );
 }
 

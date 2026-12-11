@@ -1,10 +1,8 @@
-import type { ReactNode } from "react";
-import { Columns3, Group, Layers, Plus, Rows3, Trash2, Ungroup } from "lucide-react";
+import { Group, Plus, Trash2, Ungroup } from "lucide-react";
 import type { PluginMenuItem } from "@infinite-canvas/plugin-sdk";
 import { canvasApply, canvasDeleteNodes, canvasGroupNodes, canvasUngroupNodes, menus, nodeDuplicate } from "@infinite-canvas/plugin-sdk/builtin";
 import { PluginError } from "@infinite-canvas/shared/plugins";
 import { builtinPlugin } from "@workbench/lib/plugins/registry";
-import { arrangeNodes, type ArrangeMode } from "./arrange-nodes";
 import type { CanvasSession } from "./canvas-session";
 
 export function registerCanvasNodeMenus(session: CanvasSession) {
@@ -38,24 +36,7 @@ export function registerCanvasNodeMenus(session: CanvasSession) {
                         },
                     });
                 }
-                if (target.location === "canvas.selectionToolbar") {
-                    const selectedNodes = canvas.getSnapshot().nodes.filter((node) => selected.has(node.id));
-                    const arrangeModes: { mode: ArrangeMode; id: string; title: string; tooltip: string; icon: ReactNode }[] = [
-                        { mode: "type", id: "builtin:arrange-type", title: "分类", tooltip: "分类整理：按文件夹、图片、视频、音频、文本分带", icon: <Layers className="size-4" /> },
-                        { mode: "column", id: "builtin:arrange-column", title: "按列", tooltip: "对齐整理 · 按列：保留列的先后，列内从上往下排列", icon: <Columns3 className="size-4" /> },
-                        { mode: "row", id: "builtin:arrange-row", title: "按行", tooltip: "对齐整理 · 按行：保留行的先后，行内从左往右排列", icon: <Rows3 className="size-4" /> },
-                    ];
-                    if (arrangeNodes(selectedNodes, "grid").length >= 2) {
-                        for (const mode of arrangeModes) {
-                            const arranged = arrangeNodes(selectedNodes, mode.mode);
-                            actions.push({
-                                id: mode.id, type: "action", icon: mode.icon, title: mode.title, tooltip: mode.tooltip,
-                                run: () => ctx.commands.execute(canvasApply, { ops: [{ type: "move_nodes", items: arranged }] }, options),
-                            });
-                        }
-                    }
-                    return [...actions, ...items];
-                }
+                if (target.location === "canvas.selectionToolbar") return [...actions, ...items];
                 return [...actions, {
                     id: "builtin:duplicate", type: "action", icon: <Plus />, title: "复制",
                     disabled: !ctx.commands.canExecute(nodeDuplicate, { nodeId: target.nodeId }, options),

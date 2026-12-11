@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type UIEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "motion/react";
 import { Plus } from "lucide-react";
@@ -8,21 +8,15 @@ import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { toast } from "sonner";
 import { nanoid } from "nanoid";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
-import { PromptMasonry } from "@workbench/components/prompts/prompt-masonry";
-import { usePromptList } from "@workbench/components/prompts/use-prompt-list";
-import { PromptDetailDialog } from "@workbench/components/prompts/prompt-detail-dialog";
 import { CreateComposer } from "@workbench/pages/create/components/create-composer";
 import { CanvasProjectCard } from "@workbench/components/canvas/canvas-project-card";
 import { CanvasDeleteProjectsDialog } from "@workbench/components/canvas/canvas-delete-projects-dialog";
 import { PromptSelectDialog } from "@workbench/components/prompts/prompt-select-dialog";
 import { AssetPickerModal } from "@workbench/components/canvas/asset-picker-modal";
 import { ImagePreviewGroup } from "@workbench/components/ui/image-preview-group";
-import { useCopyText } from "@workbench/hooks/use-copy-text";
 import { useGroupedImagePreview } from "@workbench/hooks/use-grouped-image-preview";
 import { useReferenceImages } from "@workbench/hooks/use-reference-images";
 import { useReferencePaste } from "@workbench/hooks/use-reference-paste";
-import { ALL_PROMPTS_OPTION, type Prompt } from "@workbench/services/api/prompts";
-import { savePromptAssets } from "@workbench/services/prompt-assets";
 import { stageCreateDraft } from "@workbench/services/create/draft";
 import { greeting } from "@workbench/lib/greeting";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
@@ -32,7 +26,6 @@ import type { CreateMode } from "@workbench/services/create/logs";
 type HomeMode = "create" | "canvas";
 
 const HOME_SECTION_EASE = [0.22, 1, 0.36, 1] as const;
-const MATERIALS_LOAD_AHEAD = 480;
 
 export default function HomePage() {
     const navigate = useNavigate();
@@ -47,9 +40,6 @@ export default function HomePage() {
     const [preparing, setPreparing] = useState(false);
     const [promptDialogOpen, setPromptDialogOpen] = useState(false);
     const [assetPickerOpen, setAssetPickerOpen] = useState(false);
-    const { query: promptsQuery, items: prompts } = usePromptList({ keyword: "", tags: [], category: ALL_PROMPTS_OPTION });
-    const [selectedPrompt, setSelectedPrompt] = useState<Prompt | null>(null);
-    const copyText = useCopyText();
     const pageSignal = useRef(new AbortController());
     const pageAbort = () => pageSignal.current.signal;
     const { references, setReferences, acceptReferences, addReferenceFiles, pasteReferenceImages, readReference } = useReferenceImages(undefined, { registerAssets: true });
@@ -61,15 +51,6 @@ export default function HomePage() {
         pageSignal.current = controller;
         return () => controller.abort();
     }, []);
-
-    useEffect(() => {
-        if (promptsQuery.isError) console.error("[home] read prompts", promptsQuery.error);
-    }, [promptsQuery.error, promptsQuery.isError]);
-
-    const loadMorePrompts = (event: UIEvent<HTMLElement>) => {
-        const target = event.currentTarget;
-        if (promptsQuery.hasNextPage && !promptsQuery.isFetchingNextPage && target.scrollTop + target.clientHeight >= target.scrollHeight - MATERIALS_LOAD_AHEAD) void promptsQuery.fetchNextPage();
-    };
 
     const startCreate = async () => {
         const text = prompt.trim();
@@ -96,18 +77,7 @@ export default function HomePage() {
         else if (payload.kind === "image") await acceptReferences([{ id: nanoid(), name: payload.title, type: payload.mimeType, dataUrl: payload.url, storageKey: payload.storageKey }], pageAbort(), "append");
         else toast.warning("首页只能使用文本或图片资产。", workbenchMessageOptions.warning);
     };
-    const savePromptAsset = async (item: Prompt) => {
-        try {
-            const result = await savePromptAssets(item);
-            if (result.imageFailed) toast.warning("文本已加入，封面图片暂时无法保存。", workbenchMessageOptions.warning);
-            else toast.success("已加入我的资产", workbenchMessageOptions.success);
-        } catch (error) {
-            console.error("[home] save prompt asset", error);
-            toast.error("暂时无法保存素材，请重试。", workbenchMessageOptions.error);
-        }
-    };
-
-    return <main className="h-full overflow-y-auto bg-background bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] dark:bg-[radial-gradient(rgba(245,245,244,.16)_1px,transparent_1px)] text-foreground" onScroll={loadMorePrompts}>
+    return <main className="h-full overflow-y-auto bg-background bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] dark:bg-[radial-gradient(rgba(245,245,244,.16)_1px,transparent_1px)] text-foreground">
         <div className="mx-auto w-full max-w-6xl px-6 pb-16 pt-12 sm:pt-16">
             <header className="text-center">
                 <h1 className="text-balance text-3xl font-semibold tracking-tight sm:text-[38px]">
@@ -173,22 +143,7 @@ export default function HomePage() {
                 </div>}
             </motion.section>
 
-            <section className="mt-16" aria-labelledby="home-materials">
-                <div className="flex items-end justify-between gap-4">
-                    <div>
-                        <h2 id="home-materials" className="text-lg font-semibold">素材</h2>
-                        <p className="mt-1 text-xs text-muted-foreground">来自提示词库</p>
-                    </div>
-                </div>
-                {promptsQuery.isLoading ? <><div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
-                    {Array.from({ length: 8 }, (_, item) => <div key={item} className="aspect-square animate-pulse rounded-xl bg-foreground/[0.05]" />)}
-                </div><p className="mt-3 text-center text-xs text-muted-foreground">正在从提示词来源加载素材，首次打开需要联网。</p></> : promptsQuery.isError ? <p className="mt-4 rounded-xl border border-dashed border-border py-12 text-center text-sm text-muted-foreground">素材暂时无法加载。</p> : prompts.length ? <div className="mt-4"><PromptMasonry items={prompts} onOpen={setSelectedPrompt} onCopy={(item) => void copyText(item.prompt, "提示词已复制")} onSave={(item) => void savePromptAsset(item)} /></div> : <p className="mt-4 rounded-xl border border-dashed border-border py-12 text-center text-sm text-muted-foreground">暂无素材</p>}
-                {!promptsQuery.isLoading && !promptsQuery.isError && prompts.length ? <p className="mt-6 text-center text-xs text-muted-foreground">
-                    {promptsQuery.isFetchingNextPage ? "加载中…" : promptsQuery.hasNextPage ? "继续向下滚动加载更多" : "已经到底了"}
-                </p> : null}
-            </section>
         </div>
-        <PromptDetailDialog prompt={selectedPrompt} onClose={() => setSelectedPrompt(null)} onCopy={(text) => void copyText(text, "提示词已复制")} onSaveAsset={(item) => void savePromptAsset(item)} />
         <PromptSelectDialog open={promptDialogOpen} onOpenChange={setPromptDialogOpen} onSelect={setPrompt} />
         <AssetPickerModal open={assetPickerOpen} parentSignal={pageSignal.current.signal} onInsert={insertPickedAsset} onClose={() => setAssetPickerOpen(false)} />
         {preview ? <ImagePreviewGroup items={preview.items} current={preview.index} open onChange={preview.select} onOpenChange={(open) => { if (!open) preview.close(); }} /> : null}
