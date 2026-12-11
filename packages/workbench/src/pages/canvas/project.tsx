@@ -38,7 +38,7 @@ import { CanvasSession } from "@workbench/lib/canvas/canvas-session";
 import { canvasApply, canvasUndo, canvasRedo, canvasSelect, canvasViewport, canvasFocusNode, canvasDeleteNodes, canvasGroupNodes, canvasUngroupNodes, commands, nodePreviewImage, canvasImportMedia, canvasInsertAsset } from "@infinite-canvas/plugin-sdk/builtin";
 import type { CanvasAssetInput, CommandContext, PluginCommand } from "@infinite-canvas/plugin-sdk";
 import { executeCommand } from "@workbench/lib/plugins/commands";
-import { insertClipboardEntry } from "@workbench/lib/canvas/canvas-screenshot";
+import { insertClipboardEntry } from "@workbench/lib/canvas/clipboard-insert";
 import { clipboardBridge, insertBridge, type DesktopInsertPayload } from "@workbench/lib/desktop-bridge";
 import { registerChangedCanvasAssets } from "@workbench/lib/canvas/register-canvas-asset";
 import { builtinPlugin, pluginRegistry, workspaceBinding } from "@workbench/lib/plugins/registry";

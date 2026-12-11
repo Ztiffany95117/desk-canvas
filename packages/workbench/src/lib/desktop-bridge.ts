@@ -34,8 +34,10 @@ type Bridges = {
         onChanged(callback: () => void): () => void;
     };
     desktopScreenshot?: {
-        copy(buffer: ArrayBuffer, meta: { width: number; height: number }): Promise<boolean>;
+        start(): Promise<boolean>;
+        onDone(callback: (result: { width: number; height: number }) => void): () => void;
         onShortcut(callback: (event?: string) => void): () => void;
+        info(): Promise<{ accelerators: string[]; registered: string | null }>;
     };
     desktopInsert?: {
         take(): Promise<DesktopInsertPayload | null>;

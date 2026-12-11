@@ -21,7 +21,6 @@ import { usePluginStore } from "@workbench/stores/use-plugin-store";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { AnimatedThemeToggler } from "@workbench/components/ui/animated-theme-toggler";
 import { useCanvasToolbar, type CanvasToolbarPanel } from "@workbench/components/canvas/use-canvas-toolbar";
-import { copyScreenshotToClipboard } from "@workbench/lib/canvas/canvas-screenshot";
 import { clipboardBridge, screenshotBridge } from "@workbench/lib/desktop-bridge";
 
 const backgroundOptions = [
@@ -86,28 +85,37 @@ export function CanvasToolbar({ session, view }: { session: CanvasSession; view:
         return () => document.removeEventListener("pointerdown", handlePointerDown, true);
     }, [panel, setToolbarPanel]);
 
-    // 截图只有一步：截当前视图直接进系统剪贴板。
-    const copyNow = useCallback(async () => {
+    // 截图走主进程的系统级框选，截完直接进系统剪贴板。
+    const startCapture = useCallback(async () => {
+        const desktop = screenshotBridge();
+        if (!desktop) {
+            toast.error("截图仅在桌面版可用。", workbenchMessageOptions.error);
+            return;
+        }
         if (view.scope.signal.aborted) return;
         try {
-            const result = await copyScreenshotToClipboard();
-            toast.success(`已复制到剪贴板 ${result.width}×${result.height}`, workbenchMessageOptions.success);
+            await desktop.start();
         } catch (error) {
             console.error("[canvas] screenshot", error);
             toast.error("截图失败，请重试。", workbenchMessageOptions.error);
         }
     }, [view]);
 
-    // 桌面版：全局 Ctrl+Shift+A 由主进程触发（窗口会先被还原并聚焦）。
+    // 截完由主进程回报尺寸；快捷键被占用时提示一次。
     useEffect(() => {
-        return screenshotBridge()?.onShortcut((event) => {
-            if (event === "unavailable") {
-                toast.error("快捷键 Ctrl+Shift+A 被其他程序占用，可在底部工具栏点击「截图」。", workbenchMessageOptions.error);
-                return;
-            }
-            void copyNow();
+        const desktop = screenshotBridge();
+        if (!desktop) return;
+        const offDone = desktop.onDone(({ width, height }) => {
+            toast.success(`已复制到剪贴板 ${width}×${height}`, workbenchMessageOptions.success);
         });
-    }, [copyNow]);
+        const offShortcut = desktop.onShortcut(() => {
+            toast.error("截图快捷键被其他程序占用，可在底部工具栏点击「截图」。", workbenchMessageOptions.error);
+        });
+        return () => {
+            offDone();
+            offShortcut();
+        };
+    }, []);
 
     if (!project) return null;
 
@@ -121,7 +129,7 @@ export function CanvasToolbar({ session, view }: { session: CanvasSession; view:
                     data-canvas-action="builtin:screenshot"
                     aria-label="截图"
                     title="截图（Ctrl+Shift+A）"
-                    onClick={() => { void copyNow(); }}
+                    onClick={() => { void startCapture(); }}
                     className="inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs transition hover:bg-black/5 dark:hover:bg-white/10 [&_svg]:size-4"
                     style={{ color: theme.toolbar.item }}
                 >

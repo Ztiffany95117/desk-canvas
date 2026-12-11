@@ -1,15 +1,11 @@
-import { domToPng } from "modern-screenshot";
 import { canvasImportMedia, canvasInsertAsset } from "@infinite-canvas/plugin-sdk/builtin";
 import { executeCommand } from "@workbench/lib/plugins/commands";
 import { workspaceBinding } from "@workbench/lib/plugins/registry";
-import { screenshotBridge, type DesktopClipboardData } from "@workbench/lib/desktop-bridge";
+import type { DesktopClipboardData } from "@workbench/lib/desktop-bridge";
 import type { CanvasSession } from "./canvas-session";
 import type { CanvasViewController } from "./canvas-view";
 
-// 截图时不该出现在画面里的浮层：底部工具栏、插件浮窗。
-const HIDDEN_SELECTOR = "[data-canvas-bottom-toolbar], [data-widget-id], [data-canvas-screenshot-hidden]";
-
-function dataUrlToBlob(dataUrl: string) {
+export function dataUrlToBlob(dataUrl: string) {
     const comma = dataUrl.indexOf(",");
     const header = dataUrl.slice(0, comma);
     const payload = dataUrl.slice(comma + 1);
@@ -26,39 +22,6 @@ export function canvasCommandOptions(session: CanvasSession) {
         scope: Object.freeze({ ...workspaceBinding, kind: "project" as const, projectId: session.projectId, signal: session.signal }),
         source: { kind: "ui" as const },
     };
-}
-
-function canvasRoot(): HTMLElement {
-    const root = document.querySelector<HTMLElement>("[data-canvas-root]");
-    if (!root) throw new Error("找不到画布");
-    return root;
-}
-
-// 截当前视图：跟随画布背景、1x、包含批注。
-export async function captureCanvasScreenshot(): Promise<{ blob: Blob; width: number; height: number }> {
-    const root = canvasRoot();
-    const width = root.clientWidth;
-    const height = root.clientHeight;
-    const background = getComputedStyle(root).backgroundColor || "transparent";
-    const dataUrl = await domToPng(root, {
-        width,
-        height,
-        scale: 1,
-        backgroundColor: background,
-        filter: (node) => !(node instanceof Element) || !node.matches(HIDDEN_SELECTOR),
-    });
-    return { blob: dataUrlToBlob(dataUrl), width, height };
-}
-
-export async function copyScreenshotToClipboard() {
-    const result = await captureCanvasScreenshot();
-    const desktop = screenshotBridge();
-    if (desktop) {
-        await desktop.copy(await result.blob.arrayBuffer(), { width: result.width, height: result.height });
-        return result;
-    }
-    await navigator.clipboard.write([new ClipboardItem({ "image/png": result.blob })]);
-    return result;
 }
 
 export async function insertText(session: CanvasSession, view: CanvasViewController, text: string) {

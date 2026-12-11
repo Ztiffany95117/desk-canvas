@@ -1,4 +1,4 @@
-{
+﻿{
   "name": "@infinite-canvas/workbench",
   "version": "1.0.0",
   "private": true,
@@ -31,7 +31,6 @@
     "lucide-react": "^1.16.0",
     "marked": "18.1.0",
     "mime": "^4.1.1",
-    "modern-screenshot": "^4.7.0",
     "modern-tar": "^0.8.0",
     "motion": "^12.38.0",
     "nanoid": "^5.1.11",
@@ -63,7 +62,7 @@
     "vite": "^7.3.0"
   },
   "packageManager": "pnpm@12.6.0",
-  "description": "Web 与本地工作台复用的画布、业务页面和客户端 adapter",
+  "description": "Web 涓庢湰鍦板伐浣滃彴澶嶇敤鐨勭敾甯冦€佷笟鍔￠〉闈㈠拰瀹㈡埛绔?adapter",
   "exports": {
     "./env": "./src/vite-env.d.ts",
     "./styles/*": "./src/styles/*",
@@ -77,3 +76,4 @@
     "./constant/*": "./src/constant/*.ts"
   }
 }
+
