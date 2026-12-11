@@ -498,7 +498,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                 : <div className="wd-folder-grid">
                     {shownItems.map((item) => item.kind === "folder"
                         ? <div key={item.key} className="wd-folder-thumb wd-folder-thumb-tile"><FolderIcon size={15} /><span>{item.name}</span></div>
-                        : item.url
+                        : item.kind === "image" && item.url
                             ? <img key={item.key} src={item.url} alt={item.name} className="wd-folder-thumb" loading="lazy" />
                             : <div key={item.key} className="wd-folder-thumb wd-folder-thumb-tile"><KindIcon kind={item.kind} /><span>{item.name}</span></div>)}
                     {moreCount > 0 ? <div className="wd-folder-thumb wd-folder-thumb-more">+{moreCount}</div> : null}
