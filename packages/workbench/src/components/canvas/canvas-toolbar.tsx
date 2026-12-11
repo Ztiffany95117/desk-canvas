@@ -8,7 +8,7 @@ import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
 import { canvasWidgets } from "@infinite-canvas/plugin-sdk/builtin";
 import { toast } from "sonner";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
-import { Camera, CircleDot, ClipboardList, Grid2x2, Info, Moon, PenLine, Square, Sun } from "lucide-react";
+import { CircleDot, ClipboardList, Grid2x2, Info, Moon, PenLine, Square, Sun } from "lucide-react";
 
 import { canvasThemes, type CanvasBackgroundMode, type CanvasColorTheme } from "@workbench/lib/canvas-theme";
 import type { CanvasSession } from "@workbench/lib/canvas/canvas-session";
@@ -85,23 +85,7 @@ export function CanvasToolbar({ session, view }: { session: CanvasSession; view:
         return () => document.removeEventListener("pointerdown", handlePointerDown, true);
     }, [panel, setToolbarPanel]);
 
-    // 截图走主进程的系统级框选，截完直接进系统剪贴板。
-    const startCapture = useCallback(async () => {
-        const desktop = screenshotBridge();
-        if (!desktop) {
-            toast.error("截图仅在桌面版可用。", workbenchMessageOptions.error);
-            return;
-        }
-        if (view.scope.signal.aborted) return;
-        try {
-            await desktop.start();
-        } catch (error) {
-            console.error("[canvas] screenshot", error);
-            toast.error("截图失败，请重试。", workbenchMessageOptions.error);
-        }
-    }, [view]);
-
-    // 截完由主进程回报尺寸；快捷键被占用时提示一次。
+    // 截图只保留全局快捷键，截完由主进程回报尺寸；快捷键被占用时提示一次。
     useEffect(() => {
         const desktop = screenshotBridge();
         if (!desktop) return;
@@ -109,7 +93,7 @@ export function CanvasToolbar({ session, view }: { session: CanvasSession; view:
             toast.success(`已复制到剪贴板 ${width}×${height}`, workbenchMessageOptions.success);
         });
         const offShortcut = desktop.onShortcut(() => {
-            toast.error("截图快捷键被其他程序占用，可在底部工具栏点击「截图」。", workbenchMessageOptions.error);
+            toast.error("截图快捷键被其他程序占用，可在系统设置里更换。", workbenchMessageOptions.error);
         });
         return () => {
             offDone();
@@ -124,18 +108,6 @@ export function CanvasToolbar({ session, view }: { session: CanvasSession; view:
             <div className="thin-scrollbar pointer-events-auto flex h-14 max-w-full items-center gap-1 overflow-x-auto rounded-xl border px-2 shadow-lg backdrop-blur [&>*]:shrink-0" style={dockStyle}>
                 <CanvasToolbarContent target={{ location: "canvas.toolbar" }} items={[]} showLabels={false} />
                 <div role="separator" className="mx-1 h-6 w-px shrink-0" style={{ background: theme.toolbar.border }} />
-                <button
-                    type="button"
-                    data-canvas-action="builtin:screenshot"
-                    aria-label="截图"
-                    title="截图（Ctrl+Shift+A）"
-                    onClick={() => { void startCapture(); }}
-                    className="inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs transition hover:bg-black/5 dark:hover:bg-white/10 [&_svg]:size-4"
-                    style={{ color: theme.toolbar.item }}
-                >
-                    <Camera />
-                    <span>截图</span>
-                </button>
                 {clipboardBridge() && clipboardWidgetId ? (
                     <button
                         type="button"

@@ -518,7 +518,7 @@ function closeCaptureWindow() {
     captureIslandVisible = false;
 }
 
-// 系统级框选截图：先截桌面，再盖一层可拖选区的透明窗口，松手后按选区裁剪进剪贴板。
+// 系统级框选截图：先铺一层可拖选区的遮罩，松手后再截屏按选区裁剪，避免先冻结屏幕。
 async function startCapture() {
     if (captureWindow && !captureWindow.isDestroyed()) {
         captureWindow.focus();
@@ -526,11 +526,11 @@ async function startCapture() {
     }
     const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const scaleFactor = display.scaleFactor || 1;
-    const pixel = { width: Math.round(display.size.width * scaleFactor), height: Math.round(display.size.height * scaleFactor) };
-    const sources = await desktopCapturerApi().getSources({ types: ["screen"], thumbnailSize: pixel });
-    const source = sources.find((item) => String(item.display_id) === String(display.id)) ?? sources[0];
-    if (!source || source.thumbnail.isEmpty()) throw new Error("系统不允许截屏");
-    captureState = { dataUrl: source.thumbnail.toDataURL(), display, scaleFactor, pixel };
+    captureState = {
+        display,
+        scaleFactor,
+        pixel: { width: Math.round(display.size.width * scaleFactor), height: Math.round(display.size.height * scaleFactor) },
+    };
     captureIslandVisible = Boolean(island && !island.isDestroyed() && island.isVisible());
     if (captureIslandVisible) island.hide();
     if (islandPanel) setIslandPanel(null);
@@ -560,9 +560,8 @@ async function startCapture() {
         captureIslandVisible = false;
     });
     await captureWindow.loadFile(asset("capture.html"));
-    const state = captureState;
-    if (!captureWindow || !state) return;
-    captureWindow.webContents.send("capture:show", { dataUrl: state.dataUrl, width: state.pixel.width, height: state.pixel.height });
+    if (!captureWindow) return;
+    captureWindow.webContents.send("capture:show");
     captureWindow.show();
     captureWindow.focus();
 }
@@ -575,11 +574,19 @@ async function finishCapture(rect) {
     const y = Math.max(0, Math.round(Number(rect?.y ?? 0) * scale));
     const width = Math.min(state.pixel.width - x, Math.round(Number(rect?.width ?? 0) * scale));
     const height = Math.min(state.pixel.height - y, Math.round(Number(rect?.height ?? 0) * scale));
-    closeCaptureWindow();
-    if (width < 1 || height < 1) return;
-    const image = nativeImage.createFromDataURL(state.dataUrl).crop({ x, y, width, height });
-    const size = await writeClipboardImage(image.toPNG());
-    if (window && !window.isDestroyed()) window.webContents.send("screenshot:done", { width: size.width, height: size.height });
+    // 先撤掉遮罩让桌面恢复原样，再截屏裁剪。
+    if (captureWindow && !captureWindow.isDestroyed()) captureWindow.hide();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    try {
+        if (width < 1 || height < 1) return;
+        const sources = await desktopCapturerApi().getSources({ types: ["screen"], thumbnailSize: state.pixel });
+        const source = sources.find((item) => String(item.display_id) === String(state.display.id)) ?? sources[0];
+        if (!source || source.thumbnail.isEmpty()) throw new Error("系统不允许截屏");
+        const size = await writeClipboardImage(source.thumbnail.crop({ x, y, width, height }).toPNG());
+        if (window && !window.isDestroyed()) window.webContents.send("screenshot:done", { width: size.width, height: size.height });
+    } finally {
+        closeCaptureWindow();
+    }
 }
 
 function registerScreenshotShortcut() {
@@ -588,7 +595,7 @@ function registerScreenshotShortcut() {
         screenshotAccelerator = accelerator;
         return;
     }
-    console.warn("[screenshot] 全局快捷键都被占用，只能从底部截图按钮触发");
+    logMainError("screenshot", new Error("全局快捷键都被占用"));
 }
 
 function createIsland() {

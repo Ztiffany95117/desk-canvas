@@ -1,4 +1,3 @@
-const shot = document.getElementById("shot");
 const dim = document.getElementById("dim");
 const selection = document.getElementById("selection");
 const sizeLabel = document.getElementById("size");
@@ -6,8 +5,8 @@ const sizeLabel = document.getElementById("size");
 let start = null;
 let current = null;
 
-window.capture.ready((payload) => {
-    shot.style.backgroundImage = `url("${payload.dataUrl}")`;
+window.capture.ready(() => {
+    dim.hidden = false;
 });
 
 function cancel() {
@@ -20,7 +19,6 @@ function showRect(x1, y1, x2, y2) {
     const width = Math.abs(x2 - x1);
     const height = Math.abs(y2 - y1);
     current = { x: left, y: top, width, height };
-    dim.hidden = true;
     selection.hidden = false;
     selection.style.left = `${left}px`;
     selection.style.top = `${top}px`;
@@ -28,9 +26,8 @@ function showRect(x1, y1, x2, y2) {
     selection.style.height = `${height}px`;
     sizeLabel.hidden = false;
     sizeLabel.textContent = `${Math.round(width)} × ${Math.round(height)}`;
-    const labelTop = height > 28 ? top + height + 6 : top + height + 6;
     sizeLabel.style.left = `${Math.min(left, window.innerWidth - 96)}px`;
-    sizeLabel.style.top = `${Math.min(labelTop, window.innerHeight - 26)}px`;
+    sizeLabel.style.top = `${Math.min(top + height + 6, window.innerHeight - 26)}px`;
 }
 
 window.addEventListener("pointerdown", (event) => {
@@ -48,14 +45,15 @@ window.addEventListener("pointermove", (event) => {
     showRect(start.x, start.y, event.clientX, event.clientY);
 });
 
-window.addEventListener("pointerup", (event) => {
+window.addEventListener("pointerup", () => {
     if (!start) return;
-    const rect = { x: current?.x ?? 0, y: current?.y ?? 0, width: current?.width ?? 0, height: current?.height ?? 0 };
+    const rect = current;
     start = null;
-    if (rect.width < 6 || rect.height < 6) {
+    if (!rect || rect.width < 4 || rect.height < 4) {
         cancel();
         return;
     }
+    // 关掉遮罩后主进程再截屏裁剪，避免把变暗层截进去。
     window.capture.finish(rect);
 });
 

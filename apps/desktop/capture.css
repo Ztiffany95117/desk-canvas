@@ -9,13 +9,6 @@ body {
     -webkit-user-select: none;
 }
 
-#shot {
-    position: fixed;
-    inset: 0;
-    background-repeat: no-repeat;
-    background-size: 100% 100%;
-}
-
 #dim {
     position: fixed;
     inset: 0;
