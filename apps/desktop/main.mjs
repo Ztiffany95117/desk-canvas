@@ -505,7 +505,8 @@ function triggerScreenshot() {
     if (window.isMinimized()) window.restore();
     window.show();
     window.focus();
-    window.webContents.send("screenshot:trigger");
+    // 窗口刚从 hidden 恢复时渲染进程还没 backforward，等一帧再让页面截图。
+    setTimeout(() => { window?.webContents.send("screenshot:trigger"); }, 200);
 }
 
 function createIsland() {
@@ -835,7 +836,7 @@ void app.whenReady().then(async () => {
     setInterval(() => { void history.poll(); }, 700);
     registerIpc();
     Menu.setApplicationMenu(null);
-    screenshotHotkey = globalShortcut.register("CommandOrControl+Shift+S", () => { triggerScreenshot(); });
+    screenshotHotkey = globalShortcut.register("CommandOrControl+Shift+A", () => { triggerScreenshot(); });
     const { values } = parseArgs({
         args: process.argv.slice(process.defaultApp ? 2 : 1), strict: false, allowPositionals: true,
         options: { "data-dir": { type: "string" }, port: { type: "string" }, "skip-plugins": { type: "boolean" } },

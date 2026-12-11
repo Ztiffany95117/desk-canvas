@@ -21,8 +21,7 @@ import { usePluginStore } from "@workbench/stores/use-plugin-store";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { AnimatedThemeToggler } from "@workbench/components/ui/animated-theme-toggler";
 import { useCanvasToolbar, type CanvasToolbarPanel } from "@workbench/components/canvas/use-canvas-toolbar";
-import { CanvasScreenshotPanel } from "@workbench/components/canvas/canvas-screenshot-panel";
-import { CanvasClipboardPanel } from "@workbench/components/canvas/canvas-clipboard-panel";
+import { copyScreenshotToClipboard } from "@workbench/lib/canvas/canvas-screenshot";
 import { clipboardBridge, screenshotBridge } from "@workbench/lib/desktop-bridge";
 
 const backgroundOptions = [
@@ -55,17 +54,24 @@ export function CanvasToolbar({ session, view }: { session: CanvasSession; view:
     // 批注入口：开合提供「批注」面板的插件浮窗（贡献 id 以 :annotations 结尾）。
     const widgetRevision = usePluginStore((state) => state.revision);
     const widgetStates = useWidgetStates(session.projectId);
-    const annotationWidgetId = useMemo(() => {
-        const binding = { ...canvasBinding(session), kind: "view" as const, viewId: `canvas-widgets:${session.projectId}` };
-        return getPluginContributions(canvasWidgets, binding).find(({ entry }) => entry.id.includes("annotations"))?.entry.id;
-    }, [session, widgetRevision]);
+    const widgetBinding = useMemo(() => ({ ...canvasBinding(session), kind: "view" as const, viewId: `canvas-widgets:${session.projectId}` }), [session]);
+    const annotationWidgetId = useMemo(
+        () => getPluginContributions(canvasWidgets, widgetBinding).find(({ entry }) => entry.id.includes("annotations"))?.entry.id,
+        [widgetBinding, widgetRevision],
+    );
+    const clipboardWidgetId = useMemo(
+        () => getPluginContributions(canvasWidgets, widgetBinding).find(({ entry }) => entry.id.includes("clipboard"))?.entry.id,
+        [widgetBinding, widgetRevision],
+    );
     const annotationsOpen = annotationWidgetId ? !widgetStates[annotationWidgetId]?.hidden : false;
-    // 截图 / 剪贴板面板与工具栏内的扩展浮层互斥。
-    const [dock, setDock] = useState<"screenshot" | "clipboard" | null>(null);
-    const toggleDock = (next: "screenshot" | "clipboard") => setDock((old) => (old === next ? null : next));
+    const clipboardOpen = clipboardWidgetId ? !widgetStates[clipboardWidgetId]?.hidden : false;
     const toggleAnnotations = () => {
         if (!annotationWidgetId) return;
         patchWidgetState(session.projectId, annotationWidgetId, { hidden: annotationsOpen });
+    };
+    const toggleClipboard = () => {
+        if (!clipboardWidgetId) return;
+        patchWidgetState(session.projectId, clipboardWidgetId, { hidden: clipboardOpen });
     };
 
     // Close extension-node and canvas-appearance popovers when clicking outside the toolbar and its panels.
@@ -80,25 +86,28 @@ export function CanvasToolbar({ session, view }: { session: CanvasSession; view:
         return () => document.removeEventListener("pointerdown", handlePointerDown, true);
     }, [panel, setToolbarPanel]);
 
-    useEffect(() => {
-        if (!dock) return;
-        const handlePointerDown = (event: PointerEvent) => {
-            if (rootRef.current && !rootRef.current.contains(event.target as Node)) setDock(null);
-        };
-        document.addEventListener("pointerdown", handlePointerDown, true);
-        return () => document.removeEventListener("pointerdown", handlePointerDown, true);
-    }, [dock]);
+    // 截图只有一步：截当前视图直接进系统剪贴板。
+    const copyNow = useCallback(async () => {
+        if (view.scope.signal.aborted) return;
+        try {
+            const result = await copyScreenshotToClipboard();
+            toast.success(`已复制到剪贴板 ${result.width}×${result.height}`, workbenchMessageOptions.success);
+        } catch (error) {
+            console.error("[canvas] screenshot", error);
+            toast.error("截图失败，请重试。", workbenchMessageOptions.error);
+        }
+    }, [view]);
 
-    // 桌面版：全局 Ctrl+Shift+S 由主进程触发，这里只负责打开截图面板。
+    // 桌面版：全局 Ctrl+Shift+A 由主进程触发（窗口会先被还原并聚焦）。
     useEffect(() => {
         return screenshotBridge()?.onShortcut((event) => {
             if (event === "unavailable") {
-                toast.error("快捷键 Ctrl+Shift+S 被其他程序占用，可在底部工具栏点击「截图」。", workbenchMessageOptions.error);
+                toast.error("快捷键 Ctrl+Shift+A 被其他程序占用，可在底部工具栏点击「截图」。", workbenchMessageOptions.error);
                 return;
             }
-            setDock("screenshot");
+            void copyNow();
         });
-    }, []);
+    }, [copyNow]);
 
     if (!project) return null;
 
@@ -110,24 +119,23 @@ export function CanvasToolbar({ session, view }: { session: CanvasSession; view:
                 <button
                     type="button"
                     data-canvas-action="builtin:screenshot"
-                    data-active={dock === "screenshot"}
                     aria-label="截图"
-                    title="截图（Ctrl+Shift+S）"
-                    onClick={() => toggleDock("screenshot")}
-                    className="inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs transition hover:bg-black/5 data-[active=true]:bg-black/10 dark:hover:bg-white/10 dark:data-[active=true]:bg-white/15 [&_svg]:size-4"
+                    title="截图（Ctrl+Shift+A）"
+                    onClick={() => { void copyNow(); }}
+                    className="inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs transition hover:bg-black/5 dark:hover:bg-white/10 [&_svg]:size-4"
                     style={{ color: theme.toolbar.item }}
                 >
                     <Camera />
                     <span>截图</span>
                 </button>
-                {clipboardBridge() ? (
+                {clipboardBridge() && clipboardWidgetId ? (
                     <button
                         type="button"
                         data-canvas-action="builtin:clipboard"
-                        data-active={dock === "clipboard"}
+                        data-active={clipboardOpen}
                         aria-label="剪贴板"
                         title="剪贴板历史"
-                        onClick={() => toggleDock("clipboard")}
+                        onClick={toggleClipboard}
                         className="inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs transition hover:bg-black/5 data-[active=true]:bg-black/10 dark:hover:bg-white/10 dark:data-[active=true]:bg-white/15 [&_svg]:size-4"
                         style={{ color: theme.toolbar.item }}
                     >
@@ -200,8 +208,6 @@ export function CanvasToolbar({ session, view }: { session: CanvasSession; view:
                 </div>
             ) : null}
 
-            {dock === "screenshot" ? <CanvasScreenshotPanel session={session} view={view} onClose={() => setDock(null)} /> : null}
-            {dock === "clipboard" ? <CanvasClipboardPanel session={session} view={view} onClose={() => setDock(null)} /> : null}
         </div>
     );
 }
