@@ -23,6 +23,15 @@
             <p id="city-hint" class="hint"></p>
         </div>
         <div class="field">
+            <span>本地存储位置</span>
+            <p id="workspace-path" class="hint"></p>
+            <div class="city-add">
+                <button id="workspace-pick" type="button" class="ghost">选择目录</button>
+                <button id="workspace-reset" type="button" class="ghost">恢复默认</button>
+            </div>
+            <p id="workspace-hint" class="hint">切换后新目录是空的，旧数据不会迁移；剪贴板历史保存在本机应用数据里，不随这里迁移。</p>
+        </div>
+        <div class="field">
             <span>剪贴板</span>
             <label class="toggle">
                 <input id="clipboard-paused" type="checkbox">

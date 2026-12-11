@@ -1,9 +1,10 @@
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, protocol, screen, shell } from "electron";
 import { fork } from "node:child_process";
 import { createServer } from "node:net";
-import { cp, readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { appendFileSync, existsSync } from "node:fs";
+import { access, cp, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { appendFileSync, constants as fsConstants, existsSync } from "node:fs";
 import { createRequire } from "node:module";
+import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -89,7 +90,8 @@ let stopping = false;
 let quitting = false;
 let startupError;
 let origin;
-let state = { bounds: null, widgets: ["time", "weather", "shelf", "clipboard", "calc"], city: "上海", clipboardPaused: false };
+let state = { bounds: null, widgets: ["time", "weather", "shelf", "clipboard", "calc"], city: "上海", clipboardPaused: false, workspacePath: null };
+let launchDataDir;
 let history;
 let islandPanel = null;
 let pendingInsert;
@@ -138,6 +140,18 @@ function stateFile() {
     return join(app.getPath("userData"), "desktop-state.json");
 }
 
+function defaultWorkspacePath() {
+    return join(homedir(), ".infinite-canvas", "workspace");
+}
+
+// 选择存储位置时直接创建目录并确认可写，避免下次启动才报错。
+async function ensureWorkspace(target) {
+    const path = target || defaultWorkspacePath();
+    await mkdir(path, { recursive: true });
+    await access(path, fsConstants.W_OK);
+    return path;
+}
+
 async function loadState() {
     try {
         const saved = JSON.parse(await readFile(stateFile(), "utf8"));
@@ -149,6 +163,7 @@ async function loadState() {
             city: cities.some((item) => item.name === saved?.city) ? saved.city : "上海",
             cities,
             clipboardPaused: saved?.clipboardPaused === true,
+            workspacePath: typeof saved?.workspacePath === "string" && saved.workspacePath.trim() ? saved.workspacePath.trim() : null,
         };
     } catch {
         // 首次启动或文件损坏时使用默认值。
@@ -816,7 +831,31 @@ function stopFeed() {
 }
 
 function registerIpc() {
-    ipcMain.handle("settings:get", () => ({ widgets: state.widgets, city: state.city, catalog: WIDGETS, cities: state.cities, clipboard: { paused: state.clipboardPaused, limit: 300, count: history?.state().count ?? 0 } }));
+    ipcMain.handle("settings:get", () => ({
+        widgets: state.widgets,
+        city: state.city,
+        catalog: WIDGETS,
+        cities: state.cities,
+        clipboard: { paused: state.clipboardPaused, limit: 300, count: history?.state().count ?? 0 },
+        workspace: { path: state.workspacePath ?? defaultWorkspacePath(), custom: Boolean(state.workspacePath), defaultPath: defaultWorkspacePath(), locked: launchDataDir !== undefined },
+    }));
+    ipcMain.handle("settings:pick-workspace", async () => {
+        const parent = settingsWindow && !settingsWindow.isDestroyed() ? settingsWindow : window;
+        if (!parent) throw new Error("无效的窗口");
+        const result = await dialog.showOpenDialog(parent, { properties: ["openDirectory", "createDirectory"], title: "选择本地存储位置" });
+        const picked = result.canceled ? undefined : result.filePaths[0];
+        if (!picked) return null;
+        try {
+            await ensureWorkspace(picked);
+        } catch {
+            throw new Error("这个目录不可写，请换一个");
+        }
+        return { path: picked };
+    });
+    ipcMain.handle("settings:relaunch", () => {
+        app.relaunch();
+        app.exit(0);
+    });
     ipcMain.handle("settings:geocode", (_event, name) => geocodeCity(name));
     ipcMain.handle("folder:pick", async (event) => {
         if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
@@ -878,7 +917,7 @@ function registerIpc() {
         const result = evaluate(String(expression ?? ""));
         return { ...result, text: result.ok ? formatResult(result.value) : result.error };
     });
-    ipcMain.handle("settings:save", (_event, config) => {
+    ipcMain.handle("settings:save", async (_event, config) => {
         const widgets = Array.isArray(config?.widgets) ? config.widgets.filter((id) => WIDGETS.some((item) => item.id === id)) : [];
         state.widgets = widgets.length ? [...new Set(widgets)] : ["time"];
         state.cities = normalizeCities(config?.cities);
@@ -891,10 +930,24 @@ function registerIpc() {
             state.clipboardPaused = Boolean(config.clipboardPaused);
             history?.setPaused(state.clipboardPaused);
         }
+        const before = state.workspacePath;
+        if (config && "workspacePath" in config) {
+            const next = typeof config.workspacePath === "string" && config.workspacePath.trim() ? config.workspacePath.trim() : null;
+            if (next) {
+                try {
+                    await ensureWorkspace(next);
+                } catch {
+                    return { saved: false, error: "这个目录不可写，请换一个" };
+                }
+            }
+            state.workspacePath = next;
+        }
+        // 用 --data-dir 启动时，设置里的路径不会生效，避免用户以为切换成功。
+        const restart = !launchDataDir && state.workspacePath !== before;
         writeState();
         setImmediate(() => { if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.close(); });
         void refreshFeed();
-        return true;
+        return { saved: true, restart };
     });
     ipcMain.handle("settings:close", () => { settingsWindow?.close(); });
 }
@@ -912,6 +965,12 @@ void app.whenReady().then(async () => {
         }
     });
     await loadState();
+    const { values } = parseArgs({
+        args: process.argv.slice(process.defaultApp ? 2 : 1), strict: false, allowPositionals: true,
+        options: { "data-dir": { type: "string" }, port: { type: "string" }, "skip-plugins": { type: "boolean" } },
+    });
+    // 启动参数优先于设置里的自定义目录，两者都没有时让 CLI 用默认位置。
+    launchDataDir = values["data-dir"];
     history = createClipboardHistory({
         root: app.getPath("userData"),
         clipboard: clipboardApi(),
@@ -927,12 +986,18 @@ void app.whenReady().then(async () => {
     registerIpc();
     Menu.setApplicationMenu(null);
     registerScreenshotShortcut();
-    const { values } = parseArgs({
-        args: process.argv.slice(process.defaultApp ? 2 : 1), strict: false, allowPositionals: true,
-        options: { "data-dir": { type: "string" }, port: { type: "string" }, "skip-plugins": { type: "boolean" } },
-    });
     const args = ["serve"];
-    if (values["data-dir"] !== undefined) args.push("--data-dir", values["data-dir"]);
+    const dataDir = launchDataDir ?? state.workspacePath ?? undefined;
+    if (dataDir) {
+        try {
+            await ensureWorkspace(dataDir);
+        } catch {
+            dialog.showErrorBox("存储位置不可用", `无法写入 ${dataDir}，请在设置里换一个目录后重新启动。`);
+            app.quit();
+            return;
+        }
+        args.push("--data-dir", dataDir);
+    }
     const port = values.port ?? ((await probePort(DEFAULT_PORT)) || (await probePort(0)));
     args.push("--port", String(port));
     if (values["skip-plugins"]) args.push("--skip-plugins");

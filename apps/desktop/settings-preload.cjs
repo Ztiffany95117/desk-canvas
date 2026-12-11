@@ -16,4 +16,10 @@ contextBridge.exposeInMainWorld("settings", {
     clearClipboard() {
         return ipcRenderer.invoke("clipboard:clear");
     },
+    pickWorkspace() {
+        return ipcRenderer.invoke("settings:pick-workspace");
+    },
+    relaunch() {
+        return ipcRenderer.invoke("settings:relaunch");
+    },
 });

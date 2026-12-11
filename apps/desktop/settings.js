@@ -8,10 +8,17 @@ const cancelButton = document.getElementById("cancel");
 const clipboardPaused = document.getElementById("clipboard-paused");
 const clipboardHint = document.getElementById("clipboard-hint");
 const clipboardClear = document.getElementById("clipboard-clear");
+const workspacePathEl = document.getElementById("workspace-path");
+const workspaceHint = document.getElementById("workspace-hint");
+const workspacePick = document.getElementById("workspace-pick");
+const workspaceReset = document.getElementById("workspace-reset");
 
 let catalog = [];
 let cities = [];
 let dragging = null;
+let workspacePath = null;
+let workspaceDefault = "";
+let workspaceLocked = false;
 
 function makeRow(id, label, checked) {
     const row = document.createElement("li");
@@ -124,12 +131,23 @@ async function addCity() {
     }
 }
 
+function renderWorkspace() {
+    workspacePathEl.textContent = workspacePath ?? `默认：${workspaceDefault}`;
+    workspacePick.disabled = workspaceLocked;
+    workspaceReset.disabled = workspaceLocked || !workspacePath;
+    if (workspaceLocked) workspaceHint.textContent = "本次启动使用了 --data-dir，设置里的位置要重启去掉该参数后才生效。";
+}
+
 async function init() {
     const data = await window.settings.get();
     catalog = data.catalog ?? [];
     render(data.widgets ?? ["time"], data.cities ?? [], data.city ?? "");
     clipboardPaused.checked = Boolean(data.clipboard?.paused);
     clipboardHint.textContent = `已记录 ${data.clipboard?.count ?? 0} 条，上限 ${data.clipboard?.limit ?? 300} 条。`;
+    workspacePath = data.workspace?.custom ? data.workspace.path : null;
+    workspaceDefault = data.workspace?.defaultPath ?? "";
+    workspaceLocked = Boolean(data.workspace?.locked);
+    renderWorkspace();
 }
 
 cityAdd.addEventListener("click", () => void addCity());
@@ -147,11 +165,38 @@ saveButton.addEventListener("click", async () => {
     if (!widgets.length) widgets.push("time");
     saveButton.disabled = true;
     try {
-        const saved = await window.settings.save({ widgets, city: citySelect.value, cities, clipboardPaused: clipboardPaused.checked });
-        if (!saved) saveButton.disabled = false;
+        const result = await window.settings.save({ widgets, city: citySelect.value, cities, clipboardPaused: clipboardPaused.checked, workspacePath });
+        if (!result?.saved) {
+            saveButton.disabled = false;
+            workspaceHint.textContent = result?.error ?? "保存失败，请重试。";
+            return;
+        }
+        if (result.restart && window.confirm("存储位置已变更，需要重启后生效。现在重启吗？")) {
+            await window.settings.relaunch();
+            return;
+        }
+        void window.settings.close();
     } catch {
         saveButton.disabled = false;
     }
+});
+
+workspacePick.addEventListener("click", async () => {
+    try {
+        const picked = await window.settings.pickWorkspace();
+        if (!picked) return;
+        workspacePath = picked.path;
+        renderWorkspace();
+        workspaceHint.textContent = "保存后重启生效；新目录是空的。";
+    } catch (error) {
+        workspaceHint.textContent = error instanceof Error && error.message ? error.message : "选择目录失败";
+    }
+});
+
+workspaceReset.addEventListener("click", () => {
+    workspacePath = null;
+    renderWorkspace();
+    workspaceHint.textContent = "保存后回到默认位置，重启生效。";
 });
 
 clipboardClear.addEventListener("click", async () => {
