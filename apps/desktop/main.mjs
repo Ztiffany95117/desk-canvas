@@ -28,6 +28,7 @@ process.on("unhandledRejection", (error) => logMainError("unhandledRejection", e
 // electron 的 CJS 导出在 ESM 下拿不全命名成员，剪贴板统一走 require。
 const clipboardApi = () => createRequire(import.meta.url)("electron").clipboard;
 const clipboardItem = () => createRequire(import.meta.url)("electron").ClipboardItem;
+const desktopCapturerApi = () => createRequire(import.meta.url)("electron").desktopCapturer;
 
 // 让渲染进程能用 ic-folder://local/<encoded path> 直接显示与打开本机文件，跳过目录授权。
 protocol.registerSchemesAsPrivileged([{ scheme: "ic-folder", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true } }]);
@@ -92,7 +93,10 @@ let state = { bounds: null, widgets: ["time", "weather", "shelf", "clipboard", "
 let history;
 let islandPanel = null;
 let pendingInsert;
-let screenshotHotkey = false;
+let screenshotAccelerator = null;
+let captureWindow;
+let captureState;
+let captureIslandVisible = false;
 let feedTimer;
 let islandWidth = 320;
 let weather;
@@ -354,7 +358,7 @@ function openWorkbench(url) {
     window.once("closed", () => { window = undefined; });
     contents.on("did-finish-load", () => {
         if (pendingInsert) window?.webContents.send("canvas:insert-ready");
-        if (!screenshotHotkey) window?.webContents.send("screenshot:hotkey-unavailable");
+        if (!screenshotAccelerator) window?.webContents.send("screenshot:hotkey-unavailable");
     });
     return window.loadURL(origin);
 }
@@ -496,17 +500,95 @@ async function islandInsert(payload) {
     if (payload.kind === "text" && payload.text) deliverInsert({ kind: "text", text: String(payload.text) });
 }
 
-function triggerScreenshot() {
-    if (!window || window.isDestroyed()) {
-        expandFromIsland();
+async function writeClipboardImage(png) {
+    const image = nativeImage.createFromBuffer(png);
+    if (image.isEmpty()) throw new Error("截图内容无效");
+    await clipboardApi().write([new (clipboardItem())({ "image/png": new Blob([png], { type: "image/png" }) })]);
+    const size = image.getSize();
+    await history.addImage(png, size.width, size.height, "截图");
+    return size;
+}
+
+function closeCaptureWindow() {
+    const state = captureState;
+    captureState = undefined;
+    if (captureWindow && !captureWindow.isDestroyed()) captureWindow.destroy();
+    captureWindow = undefined;
+    if (state && captureIslandVisible && island && !island.isDestroyed()) island.showInactive();
+    captureIslandVisible = false;
+}
+
+// 系统级框选截图：先截桌面，再盖一层可拖选区的透明窗口，松手后按选区裁剪进剪贴板。
+async function startCapture() {
+    if (captureWindow && !captureWindow.isDestroyed()) {
+        captureWindow.focus();
         return;
     }
+    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const scaleFactor = display.scaleFactor || 1;
+    const pixel = { width: Math.round(display.size.width * scaleFactor), height: Math.round(display.size.height * scaleFactor) };
+    const sources = await desktopCapturerApi().getSources({ types: ["screen"], thumbnailSize: pixel });
+    const source = sources.find((item) => String(item.display_id) === String(display.id)) ?? sources[0];
+    if (!source || source.thumbnail.isEmpty()) throw new Error("系统不允许截屏");
+    captureState = { dataUrl: source.thumbnail.toDataURL(), display, scaleFactor, pixel };
+    captureIslandVisible = Boolean(island && !island.isDestroyed() && island.isVisible());
+    if (captureIslandVisible) island.hide();
     if (islandPanel) setIslandPanel(null);
-    if (window.isMinimized()) window.restore();
-    window.show();
-    window.focus();
-    // 窗口刚从 hidden 恢复时渲染进程还没 backforward，等一帧再让页面截图。
-    setTimeout(() => { window?.webContents.send("screenshot:trigger"); }, 200);
+    captureWindow = new BrowserWindow({
+        x: display.bounds.x,
+        y: display.bounds.y,
+        width: display.bounds.width,
+        height: display.bounds.height,
+        frame: false,
+        transparent: true,
+        hasShadow: false,
+        resizable: false,
+        movable: false,
+        minimizable: false,
+        maximizable: false,
+        fullscreenable: false,
+        skipTaskbar: true,
+        alwaysOnTop: true,
+        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, preload: asset("capture-preload.cjs") },
+    });
+    captureWindow.setAlwaysOnTop(true, "screen-saver");
+    captureWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    captureWindow.once("closed", () => {
+        captureWindow = undefined;
+        captureState = undefined;
+        if (captureIslandVisible && island && !island.isDestroyed()) island.showInactive();
+        captureIslandVisible = false;
+    });
+    await captureWindow.loadFile(asset("capture.html"));
+    const state = captureState;
+    if (!captureWindow || !state) return;
+    captureWindow.webContents.send("capture:show", { dataUrl: state.dataUrl, width: state.pixel.width, height: state.pixel.height });
+    captureWindow.show();
+    captureWindow.focus();
+}
+
+async function finishCapture(rect) {
+    const state = captureState;
+    if (!state) return;
+    const scale = state.scaleFactor;
+    const x = Math.max(0, Math.round(Number(rect?.x ?? 0) * scale));
+    const y = Math.max(0, Math.round(Number(rect?.y ?? 0) * scale));
+    const width = Math.min(state.pixel.width - x, Math.round(Number(rect?.width ?? 0) * scale));
+    const height = Math.min(state.pixel.height - y, Math.round(Number(rect?.height ?? 0) * scale));
+    closeCaptureWindow();
+    if (width < 1 || height < 1) return;
+    const image = nativeImage.createFromDataURL(state.dataUrl).crop({ x, y, width, height });
+    const size = await writeClipboardImage(image.toPNG());
+    if (window && !window.isDestroyed()) window.webContents.send("screenshot:done", { width: size.width, height: size.height });
+}
+
+function registerScreenshotShortcut() {
+    for (const accelerator of ["CommandOrControl+Shift+A", "Alt+Shift+A", "Control+Alt+A"]) {
+        if (!globalShortcut.register(accelerator, () => { void startCapture().catch((error) => logMainError("screenshot", error)); })) continue;
+        screenshotAccelerator = accelerator;
+        return;
+    }
+    console.warn("[screenshot] 全局快捷键都被占用，只能从底部截图按钮触发");
 }
 
 function createIsland() {
@@ -775,15 +857,16 @@ function registerIpc() {
         history.setPaused(state.clipboardPaused);
         return state.clipboardPaused;
     });
-    ipcMain.handle("screenshot:copy", async (_event, buffer, meta) => {
-        const png = Buffer.from(buffer);
-        const image = nativeImage.createFromBuffer(png);
-        if (image.isEmpty()) throw new Error("截图内容无效");
-        await clipboardApi().write([new (clipboardItem())({ "image/png": new Blob([png], { type: "image/png" }) })]);
-        const size = image.getSize();
-        await history.addImage(png, size.width, size.height, "截图");
+    ipcMain.handle("capture:start", async () => {
+        await startCapture();
         return true;
     });
+    ipcMain.on("capture:finish", (_event, rect) => { void finishCapture(rect).catch((error) => logMainError("capture", error)); });
+    ipcMain.on("capture:cancel", () => { closeCaptureWindow(); });
+    ipcMain.handle("capture:info", () => ({
+        accelerators: ["CommandOrControl+Shift+A", "Alt+Shift+A", "Control+Alt+A"],
+        registered: screenshotAccelerator,
+    }));
     ipcMain.handle("calc:evaluate", (_event, expression) => {
         const result = evaluate(String(expression ?? ""));
         return { ...result, text: result.ok ? formatResult(result.value) : result.error };
@@ -836,7 +919,7 @@ void app.whenReady().then(async () => {
     setInterval(() => { void history.poll(); }, 700);
     registerIpc();
     Menu.setApplicationMenu(null);
-    screenshotHotkey = globalShortcut.register("CommandOrControl+Shift+A", () => { triggerScreenshot(); });
+    registerScreenshotShortcut();
     const { values } = parseArgs({
         args: process.argv.slice(process.defaultApp ? 2 : 1), strict: false, allowPositionals: true,
         options: { "data-dir": { type: "string" }, port: { type: "string" }, "skip-plugins": { type: "boolean" } },

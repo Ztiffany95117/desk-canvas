@@ -1,0 +1,55 @@
+html,
+body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    cursor: crosshair;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+#shot {
+    position: fixed;
+    inset: 0;
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+}
+
+#dim {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.42);
+}
+
+#selection {
+    position: fixed;
+    box-sizing: border-box;
+    border: 1px solid #4f9dff;
+    background: transparent;
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.42);
+}
+
+#size {
+    position: fixed;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.72);
+    color: #fff;
+    font: 12px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+    pointer-events: none;
+    white-space: nowrap;
+}
+
+#hint {
+    position: fixed;
+    top: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.66);
+    color: #fff;
+    font: 12px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+    pointer-events: none;
+}

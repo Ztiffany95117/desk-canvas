@@ -1,4 +1,4 @@
-﻿import { createHash } from "node:crypto";
+import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -23,6 +23,9 @@ export function createClipboardHistory({ root, clipboard, ClipboardItem, nativeI
     let items = [];
     let paused = false;
     let lastHash = "";
+    // 自己写剪贴板后系统会重新编码图片，轮询拿到的字节和写入的不同，会重复记一条。
+    let skipPollUntil = 0;
+    let lastImage = { width: 0, height: 0, at: 0 };
     let writeTimer;
     let disposed = false;
     const thumbs = new Map();
@@ -90,6 +93,8 @@ export function createClipboardHistory({ root, clipboard, ClipboardItem, nativeI
     async function addImage(buffer, width, height, source) {
         const digest = hash(buffer);
         lastHash = digest;
+        skipPollUntil = Date.now() + 1500;
+        lastImage = { width, height, at: Date.now() };
         const file = `${digest}.png`;
         const existing = items.find((item) => item.hash === digest);
         if (existing) return promote({ ...existing, createdAt: Date.now() });
@@ -99,7 +104,7 @@ export function createClipboardHistory({ root, clipboard, ClipboardItem, nativeI
     }
 
     async function poll() {
-        if (paused || disposed) return;
+        if (paused || disposed || Date.now() < skipPollUntil) return;
         let entries;
         try {
             entries = await clipboard.read();
@@ -121,6 +126,7 @@ export function createClipboardHistory({ root, clipboard, ClipboardItem, nativeI
             const png = Buffer.from(await (await image.getType("image/png")).arrayBuffer());
             if (!png.length || png.length > MAX_IMAGE || hash(png) === lastHash) return;
             const { width, height } = pngSize(png);
+            if (lastImage.at && Date.now() - lastImage.at < 4000 && width === lastImage.width && height === lastImage.height) return;
             await addImage(png, width, height);
         } catch (error) {
             console.error("[clipboard] poll failed", error);

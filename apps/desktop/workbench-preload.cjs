@@ -63,17 +63,21 @@ contextBridge.exposeInMainWorld("desktopClipboard", {
 });
 
 contextBridge.exposeInMainWorld("desktopScreenshot", {
-    copy(buffer, meta) {
-        return ipcRenderer.invoke("screenshot:copy", buffer, meta);
+    start() {
+        return ipcRenderer.invoke("capture:start");
     },
-    onShortcut(callback) {        const trigger = () => callback();
-        const fail = () => callback("unavailable");
-        ipcRenderer.on("screenshot:trigger", trigger);
-        ipcRenderer.on("screenshot:hotkey-unavailable", fail);
-        return () => {
-            ipcRenderer.removeListener("screenshot:trigger", trigger);
-            ipcRenderer.removeListener("screenshot:hotkey-unavailable", fail);
-        };
+    onDone(callback) {
+        const listener = (_event, result) => callback(result);
+        ipcRenderer.on("screenshot:done", listener);
+        return () => ipcRenderer.removeListener("screenshot:done", listener);
+    },
+    onShortcut(callback) {
+        const listener = () => callback("unavailable");
+        ipcRenderer.on("screenshot:hotkey-unavailable", listener);
+        return () => ipcRenderer.removeListener("screenshot:hotkey-unavailable", listener);
+    },
+    info() {
+        return ipcRenderer.invoke("capture:info");
     },
 });
 
