@@ -1,6 +1,6 @@
 import { ClipboardList } from "lucide-react";
 import type { PluginCanvasWidget } from "@infinite-canvas/plugin-sdk";
-import { ClipboardTab } from "../clipboard/tab";
+import { ClipboardTab } from "./tab";
 
 export const clipboardWidget: PluginCanvasWidget = {
     title: "剪贴板",

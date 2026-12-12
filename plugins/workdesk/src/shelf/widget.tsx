@@ -1,6 +1,6 @@
 import { FolderOpen } from "lucide-react";
 import type { PluginCanvasWidget } from "@infinite-canvas/plugin-sdk";
-import { ShelfTab } from "../shelf/shelf-tab";
+import { ShelfTab } from "./tab";
 
 export const shelfWidget: PluginCanvasWidget = {
     title: "置物架",

@@ -1,6 +1,6 @@
 import { ListChecks } from "lucide-react";
 import type { PluginCanvasWidget } from "@infinite-canvas/plugin-sdk";
-import { TodoTab } from "../todo/todo-tab";
+import { TodoTab } from "./tab";
 
 export const todoWidget: PluginCanvasWidget = {
     title: "待办",
