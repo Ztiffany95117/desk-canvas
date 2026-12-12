@@ -7,7 +7,6 @@ import { sha256 } from "@infinite-canvas/shared/utils/sha256";
 import type { CanvasDocument } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { chatSyncBaseline, serializeCanvasDocument, serializeStandaloneWork, serializeStorageData, storedChatSyncRecord, storedWorkSyncRecord, StorageError, workSyncBaseline, type ChatSyncRecord, type StorageChange, type StorageRecord, type StorageWrite, type WorkSyncRecord } from "@infinite-canvas/shared/storage-data";
 import { reportStorageError } from "./status";
-import { saveArchivePreferences } from "./browser-archive";
 import { assetLibraryKey } from "@infinite-canvas/shared/sync-records";
 import { openLocalSocket } from "@workbench/lib/local-socket";
 
@@ -195,12 +194,10 @@ export function createHttpStorage(): StorageAdapter {
             },
         },
         async installArchive(input, devicePreferences) {
-            const [install, view] = structuredClone([input, devicePreferences] as const);
-            const body = await encodeArchiveInstall(install, view);
+            const body = await encodeArchiveInstall(structuredClone(input), structuredClone(devicePreferences));
             await request("/api/archive/install", {
                 method: "POST", headers: { "content-type": "application/zip", "x-canvas-client-id": clientId }, body,
             });
-            if (view && install.target.kind === "canvas") await saveArchivePreferences(preferences, install.target.document.id, view);
         },
         pluginFiles: (id) => collection(`plugin-files:${id}`),
         pluginData: (id) => collection(`plugin:${id}`),

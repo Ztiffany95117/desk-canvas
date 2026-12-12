@@ -816,7 +816,7 @@ test("下载不阻塞配置和停用，提交保留最新意愿，卸载取消�
     const { installPlugin, uninstallPlugin, refreshPlugins } = await import("../src/lib/plugins/manager");
     const manifest = { ...pkg, name: "canvas-plugin-download", infiniteCanvas: { ...pkg.infiniteCanvas, id: "download" } };
     const bytes = gzipSync(await packTar(Object.entries({ "package/package.json": JSON.stringify(manifest), "package/dist/client.js": "export default {};" }).map(([name, body]) => ({ header: { name, size: Buffer.byteLength(body), type: "file" }, body }))));
-    const index = { version: 1, plugins: [{ name: manifest.name, title: "下载", versions: { "1.0.0": { tarball: "download.tgz", integrity: `sha512-${createHash("sha512").update(bytes).digest("base64")}`, host: ">=1.0.0", pluginApi: 3 } } }] };
+    const index = { version: 1, plugins: [{ name: manifest.name, title: "下载", versions: { "1.0.0": { tarball: "download.tgz", integrity: `sha512-${createHash("sha512").update(bytes).digest("base64")}`, host: "*", pluginApi: 3 } } }] };
     let pause = false;
     let requested = deferred();
     let finish = deferred();
@@ -826,6 +826,7 @@ test("下载不阻塞配置和停用，提交保留最新意愿，卸载取消�
         return new Response(bytes);
     });
     const request = { name: manifest.name, version: "latest", host: "1.0.0" };
+    await adapter.configure({ registry: "https://registry.example/index.json" });
     await adapter.install(request);
     pause = true;
     const updating = adapter.install(request);

@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "@infinite-canvas/workbench",
   "version": "1.0.0",
   "private": true,
@@ -62,7 +62,7 @@
     "vite": "^7.3.0"
   },
   "packageManager": "pnpm@12.6.0",
-  "description": "Web 涓庢湰鍦板伐浣滃彴澶嶇敤鐨勭敾甯冦€佷笟鍔￠〉闈㈠拰瀹㈡埛绔?adapter",
+  "description": "CLI 与桌面版工作台复用的画布、业务页面和客户端 adapter",
   "exports": {
     "./env": "./src/vite-env.d.ts",
     "./styles/*": "./src/styles/*",
