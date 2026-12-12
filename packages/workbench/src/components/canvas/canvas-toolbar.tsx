@@ -76,9 +76,9 @@ export function CanvasToolbar({ session, view }: { session: CanvasSession; view:
 
     if (!project) return null;
 
-    // 相对画布可视区居中：左边留给画布内容，右边让开插件图标列（44 + 间距）。
+    // 相对画布可视区居中：左右留同样的边距，居中才是真正的几何中心（右边图标列在竖直中部，不会和底栏抢位置）。
     return (
-        <div ref={rootRef} className="pointer-events-none absolute bottom-5 z-50 flex justify-center" style={{ left: 16, right: 76 }} data-canvas-bottom-toolbar>
+        <div ref={rootRef} className="pointer-events-none absolute bottom-5 z-50 flex justify-center" style={{ left: 16, right: 16 }} data-canvas-bottom-toolbar>
             <div className="thin-scrollbar pointer-events-auto flex h-14 max-w-full items-center gap-1 overflow-x-auto rounded-xl border px-2 shadow-lg backdrop-blur [&>*]:shrink-0" style={dockStyle}>
                 <CanvasToolbarContent target={{ location: "canvas.toolbar" }} items={[]} showLabels={false} />
                 <div role="separator" className="mx-1 h-6 w-px shrink-0" style={{ background: theme.toolbar.border }} />

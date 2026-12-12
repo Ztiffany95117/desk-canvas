@@ -31,6 +31,14 @@ export function DesktopTitleBar() {
         void bridge.isMaximized().then(setMaximized, () => undefined);
     }, [bridge]);
 
+    // 系统级最大化/还原（双击标题区、Win+↑、任务栏还原）不走 toggle，用窗口尺寸变化兜底同步图标。
+    useEffect(() => {
+        if (!bridge) return;
+        const sync = () => { void bridge.isMaximized().then(setMaximized, () => undefined); };
+        window.addEventListener("resize", sync);
+        return () => window.removeEventListener("resize", sync);
+    }, [bridge]);
+
     useEffect(() => {
         if (!bridge) return;
         const keep = () => {

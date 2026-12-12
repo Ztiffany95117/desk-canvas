@@ -871,9 +871,13 @@ function registerIpc() {
     ipcMain.handle("window:minimize", (event) => { ownWindow(event).minimize(); });
     ipcMain.handle("window:toggle-maximize", (event) => {
         const win = ownWindow(event);
-        if (win.isMaximized()) win.unmaximize();
-        else win.maximize();
-        return win.isMaximized();
+        // maximize()/unmaximize() 在 Windows 上是异步完成的，立刻查 isMaximized() 会拿到旧值，直接返回目标状态。
+        if (win.isMaximized()) {
+            win.unmaximize();
+            return false;
+        }
+        win.maximize();
+        return true;
     });
     ipcMain.handle("window:close", (event) => { ownWindow(event).close(); });
     ipcMain.handle("window:maximized", (event) => ownWindow(event).isMaximized());
