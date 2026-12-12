@@ -1,7 +1,10 @@
 import { useSyncExternalStore } from "react";
 import type { CanvasWidgetRect } from "@infinite-canvas/plugin-sdk";
 
-export type CanvasWidgetState = { rect?: CanvasWidgetRect; hidden?: boolean };
+/** drawer：右侧抽屉；bottom：底部面板；float：拖出来的浮窗。不写就按默认形态。 */
+export type WidgetMode = "drawer" | "bottom" | "float";
+
+export type CanvasWidgetState = { rect?: CanvasWidgetRect; hidden?: boolean; mode?: WidgetMode };
 export type CanvasWidgetStates = Record<string, CanvasWidgetState>;
 
 const PREFIX = "canvas-widgets:v2:";

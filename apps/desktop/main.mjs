@@ -355,6 +355,57 @@ function normalizeBounds(bounds) {
     return visible ? { x: Math.round(bounds.x), y: Math.round(bounds.y), width, height } : null;
 }
 
+const COLLAPSED_TITLEBAR = { color: "#00000000", symbolColor: "#71717a", height: 1 };
+const OPEN_TITLEBAR = { color: "#00000000", symbolColor: "#71717a", height: 32 };
+/** 指针离开顶边后等这么久再收起，避免一划过就消失。 */
+const TITLEBAR_HIDE_DELAY_MS = 600;
+
+// 窗口按钮只在指针靠近顶部时出现：贴住顶边 8px 内展开，离开约 600ms 后收起；中途回来就取消。
+function watchTitleBar(win) {
+    let shown = true;
+    let hideAt = 0;
+    const apply = (next) => {
+        if (next === shown || win.isDestroyed()) return;
+        shown = next;
+        try {
+            win.setTitleBarOverlay(next ? OPEN_TITLEBAR : COLLAPSED_TITLEBAR);
+        } catch (error) {
+            logMainError("[desktop] titlebar overlay", error);
+        }
+    };
+    const timer = setInterval(() => {
+        if (win.isDestroyed()) {
+            clearInterval(timer);
+            return;
+        }
+        if (!win.isFocused() || win.isMinimized()) {
+            hideAt = 0;
+            apply(false);
+            return;
+        }
+        const point = screen.getCursorScreenPoint();
+        const bounds = win.getBounds();
+        const inside = point.x >= bounds.x && point.x <= bounds.x + bounds.width;
+        const offset = point.y - bounds.y;
+        if (inside && offset >= 0 && offset <= 8) {
+            hideAt = 0;
+            apply(true);
+            return;
+        }
+        // 8–48px 之间算「还在顶上」，保持现状，免得按钮在鼠标下闪。
+        if (inside && offset <= 48) {
+            hideAt = 0;
+            return;
+        }
+        if (!hideAt) hideAt = Date.now() + TITLEBAR_HIDE_DELAY_MS;
+        if (shown && Date.now() >= hideAt) {
+            apply(false);
+            hideAt = 0;
+        }
+    }, 60);
+    win.once("closed", () => clearInterval(timer));
+}
+
 function saveBounds() {
     if (!window || window.isDestroyed() || window.isMinimized() || window.isMaximized()) return;
     state.bounds = window.getBounds();
@@ -366,11 +417,13 @@ function openWorkbench(url) {
     const bounds = normalizeBounds(state.bounds);
     window = new BrowserWindow({
         title: "无限画布",
-        frame: false,
+        titleBarStyle: "hidden",
+        titleBarOverlay: { color: "#00000000", symbolColor: "#71717a", height: 32 },
         ...(bounds ?? { width: 1280, height: 840 }),
         show: false,
         webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, preload: asset("workbench-preload.cjs") },
     });
+    watchTitleBar(window);
     const contents = window.webContents;
     const local = (candidate) => URL.canParse(candidate) && new URL(candidate).origin === origin;
     for (const event of ["will-navigate", "will-redirect"]) {
@@ -888,24 +941,6 @@ function registerIpc() {
         app.exit(0);
     });
     ipcMain.handle("settings:geocode", (_event, name) => geocodeCity(name));
-    ipcMain.handle("window:minimize", (event) => {
-        if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
-        window.minimize();
-    });
-    ipcMain.handle("window:toggle-maximize", (event) => {
-        if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
-        if (window.isMaximized()) window.unmaximize();
-        else window.maximize();
-        return window.isMaximized();
-    });
-    ipcMain.handle("window:close", (event) => {
-        if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
-        window.close();
-    });
-    ipcMain.handle("window:maximized", (event) => {
-        if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
-        return window.isMaximized();
-    });
     ipcMain.handle("folder:pick", async (event) => {
         if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
         const result = await dialog.showOpenDialog(window, { properties: ["openDirectory"], title: "选择文件夹" });
