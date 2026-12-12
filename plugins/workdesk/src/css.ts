@@ -166,4 +166,17 @@ export const workdeskCss = `
 .wd-clip-action { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground); cursor: pointer; }
 .wd-clip-action:hover { background: var(--border); color: var(--foreground); }
 .wd-clip-action:disabled { opacity: 0.5; cursor: default; }
+.wd-receipt-stack { position: fixed; right: 16px; bottom: 16px; z-index: 9998; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-height: 70vh; overflow: hidden; pointer-events: none; }
+.wd-receipt { width: 264px; max-height: 34vh; overflow: auto; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--popover); color: var(--popover-foreground); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32); pointer-events: auto; font-size: 12px; }
+.wd-receipt[data-failed="true"] { border-left: 3px solid #ef4444; }
+.wd-receipt-head { display: flex; align-items: center; gap: 6px; }
+.wd-receipt-target { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.wd-receipt-close { flex: 0 0 auto; border: 0; background: transparent; color: var(--muted-foreground); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; border-radius: 4px; }
+.wd-receipt-close:hover { color: var(--foreground); background: var(--accent); }
+.wd-receipt-body { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.wd-receipt-line { font-size: 11px; color: var(--muted-foreground); }
+.wd-receipt-file { font-size: 11px; overflow-wrap: anywhere; }
+.wd-receipt-bad { color: #f87171; }
+.wd-receipt-note { font-size: 11px; color: var(--muted-foreground); margin-top: 4px; }
+.wd-receipt-more { font-size: 11px; color: var(--muted-foreground); padding: 2px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--popover); }
 `;

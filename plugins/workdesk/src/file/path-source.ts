@@ -1,4 +1,6 @@
 // 桌面版通过 preload 暴露的本机目录桥读取文件夹，跳过浏览器目录授权。
+import type { WriteFailure, WriteResult, WrittenFile } from "./receipt";
+
 export type PathEntry = {
     name: string;
     kind: "folder" | "image" | "video" | "audio" | "other";
@@ -14,7 +16,7 @@ type FolderBridge = {
     pathOf?(file: File): string;
     list(path: string): Promise<PathEntry[]>;
     read(path: string): Promise<{ name: string; mimeType: string; bytes: Uint8Array } | null>;
-    write(path: string, files: { name: string; data: Uint8Array }[]): Promise<{ names: string[]; failed: { name: string; error: string }[] }>;
+    write(path: string, files: { name: string; data: Uint8Array }[]): Promise<{ written?: WrittenFile[]; names?: string[]; failed?: WriteFailure[] }>;
     copy(source: string, parent: string, name: string): Promise<{ name: string }>;
 };
 
@@ -55,17 +57,19 @@ export function pathFileUrl(path: string): string {
     return `ic-folder://local/${encodeURIComponent(path)}`;
 }
 
-/** 把文件写进本机目录（重名自动加序号），桌面版无需任何授权。 */
-export async function writePathFiles(path: string, files: readonly File[]) {
+/** 把文件写进本机目录（重名自动加序号）；部分失败不抛错，交给回执逐条展示。 */
+export async function writePathFiles(path: string, files: readonly File[]): Promise<WriteResult> {
     const bridge = folderBridge();
     if (!bridge) throw new Error("当前环境不支持写入本机目录");
     const payload = [];
     for (const file of files) {
         payload.push({ name: file.name, data: new Uint8Array(await file.arrayBuffer()) });
     }
-    const result = await bridge.write(path, payload);
-    if (!result || result.names.length === 0) throw new Error(result?.failed[0]?.error || "写入失败");
-    return result;
+    const raw = await bridge.write(path, payload);
+    const failed = raw?.failed ?? [];
+    if (Array.isArray(raw?.written)) return { written: raw.written, failed };
+    // 旧版桌面端只回最终文件名：没有成对数据时按最终名记录。
+    return { written: (raw?.names ?? []).map((finalName) => ({ name: finalName, finalName })), failed };
 }
 
 /** 在本机目录里新建同名子文件夹并复制源目录内容。 */

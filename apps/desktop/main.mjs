@@ -289,6 +289,7 @@ async function writeFolderFiles(value, items) {
     if (!info.isDirectory()) throw new Error("目标不是文件夹");
     const taken = new Set();
     const names = [];
+    const written = [];
     const failed = [];
     for (const item of Array.isArray(items) ? items : []) {
         const name = safeName(item?.name);
@@ -299,11 +300,12 @@ async function writeFolderFiles(value, items) {
             const target = uniqueName(directory, name, taken);
             await writeFile(join(directory, target), data);
             names.push(target);
+            written.push({ name, finalName: target });
         } catch (error) {
             failed.push({ name, error: error instanceof Error ? error.message : String(error) });
         }
     }
-    return { names, failed };
+    return { written, names, failed };
 }
 
 async function copyFolderIntoFolder(sourceValue, parentValue, name) {

@@ -1,5 +1,6 @@
 import type { PluginStorage } from "@infinite-canvas/plugin-sdk";
 import { loadHandle, permission, readFolders, saveHandle, writeFolders, type ShelfFolder } from "../shelf/model";
+import type { WriteResult, WrittenFile } from "../file/receipt";
 
 export type FolderMeta = { folderId: string; name: string; mode: "read" | "readwrite"; path?: string };
 
@@ -22,11 +23,11 @@ export function splitName(name: string): { stem: string; extension: string } {
     return index > 0 ? { stem: name.slice(0, index), extension: name.slice(index) } : { stem: name, extension: "" };
 }
 
-// 同名文件不覆盖：按「名称 (1).扩展名」依次找空位。
+// 同名文件不覆盖：按「名称 (2).扩展名」依次找空位，和桌面端保持同一套规则。
 export function uniqueName(name: string, taken: ReadonlySet<string>): string {
     if (!taken.has(name)) return name;
     const { stem, extension } = splitName(name);
-    for (let index = 1; index < 500; index += 1) {
+    for (let index = 2; index < 500; index += 1) {
         const candidate = `${stem} (${index})${extension}`;
         if (!taken.has(candidate)) return candidate;
     }
@@ -52,12 +53,10 @@ export async function folderFileNames(handle: FileSystemDirectoryHandle): Promis
     return names;
 }
 
-export type WriteResult = { names: string[]; failed: { name: string; error: string }[] };
-
 export async function writeFiles(handle: FileSystemDirectoryHandle, files: readonly File[]): Promise<WriteResult> {
     const taken = await folderFileNames(handle);
-    const names: string[] = [];
-    const failed: { name: string; error: string }[] = [];
+    const written: WrittenFile[] = [];
+    const failed: WriteResult["failed"] = [];
     for (const file of files) {
         try {
             const name = uniqueName(file.name, taken);
@@ -66,12 +65,12 @@ export async function writeFiles(handle: FileSystemDirectoryHandle, files: reado
             await writable.write(file);
             await writable.close();
             taken.add(name);
-            names.push(name);
+            written.push({ name: file.name, finalName: name });
         } catch (error) {
             failed.push({ name: file.name, error: error instanceof Error ? error.message : String(error) });
         }
     }
-    return { names, failed };
+    return { written, failed };
 }
 
 type CopySource = FileSystemDirectoryHandle & {

@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { directoryPicker, dropHandle, entriesOf, formatSize, listChildren, listTree, loadHandle, permission, readFolders, saveHandle, writeFolders, type FolderStatus, type ShelfEntry, type ShelfFolder, type ShelfKind, type ShelfSubfolder } from "./model";
 import { registerFolder, rememberFolder, resolveHandle, writeFiles } from "../folder/model";
 import { SHELF_DROP_EVENT } from "../file/intake";
+import { reportWrite } from "../file/receipt";
 import { useShelfDrag } from "./drag";
 import { hasFolderBridge, listPath, writePathFiles, type PathEntry } from "../file/path-source";
 
@@ -309,13 +310,15 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
                 if (!folder) return;
                 // 路径分区直接写本机目录，不申请任何授权。
                 if (folder.folder.engine === "path" && folder.folder.path) {
-                    await writePathFiles(folder.folder.path, files);
+                    const result = await writePathFiles(folder.folder.path, files);
+                    reportWrite({ target: folder.folder.name, ...result });
                     await load(folder.folder);
                     return;
                 }
                 const resolved = await resolveHandle(folder.folder.id, "readwrite", true);
                 if (!resolved.ok) { patch(folder.folder.id, { status: "auth" }); return; }
-                await writeFiles(resolved.handle, files);
+                const result = await writeFiles(resolved.handle, files);
+                reportWrite({ target: folder.folder.name, ...result });
                 await load(folder.folder);
             })().catch((error) => console.error("[workdesk] 置物架接收失败", error));
         };

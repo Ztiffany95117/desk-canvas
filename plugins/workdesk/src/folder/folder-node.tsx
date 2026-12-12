@@ -3,6 +3,7 @@ import { AudioLines, ChevronRight, File as FileIcon, FileText, Folder as FolderI
 import type { CanvasNodeContext, CanvasNodeDefinition } from "@infinite-canvas/plugin-sdk";
 import { directoryPicker, formatSize, kindOf, listChildren, listPreview, permission, type ShelfKind } from "../shelf/model";
 import { copyPathFolderInto, hasFolderBridge, listPath, pathFileUrl, pickFolderPath, writePathFiles } from "../file/path-source";
+import { reportWrite } from "../file/receipt";
 import { useShelfDrag } from "../shelf/drag";
 import { FOLDER_NODE, FOLDER_SIZE, copyFolderInto, findFolderId, folderMeta, registerFolder, rememberFolder, resolveHandle, writeFiles, type FolderMeta } from "./model";
 
@@ -383,29 +384,23 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     // 写盘入口：卡片上的图标选择文件、以及拖入（OS 文件或画布节点）都走这里。
     const store = async (files: File[]) => {
         if (!meta || !files.length) return;
+        const target = meta.name || "文件夹";
         if (!meta.path && meta.mode !== "readwrite") {
-            ctx.updateMetadata({ lastError: "这个文件夹是只读的，需要在置物架里以读写方式添加" });
+            reportWrite({ target, error: "这个文件夹是只读的，需要在置物架里以读写方式添加" });
             return;
         }
         setBusy(true);
         try {
-            if (meta.path) {
-                // 链接文件夹按本机路径直写，桌面端不需要任何授权。
-                const linked = await writePathFiles(meta.path, files);
-                ctx.updateMetadata({ lastError: linked.failed.length ? `有 ${linked.failed.length} 个文件写入失败` : undefined });
-                setNotice(`已放入 ${linked.names.length} 个文件`);
-                window.clearTimeout(noticeTimer.current);
-                noticeTimer.current = window.setTimeout(() => setNotice(""), 2500);
-                if (open) setRevision((value) => value + 1);
-                else void preview.refresh();
-                return;
-            }
-            const result = await saveIntoFolder(meta, files);
-            ctx.updateMetadata({ lastError: result.failed.length ? `有 ${result.failed.length} 个文件写入失败` : undefined });
+            // 链接文件夹按本机路径直写，桌面端不需要任何授权。
+            const result = meta.path ? await writePathFiles(meta.path, files) : await saveIntoFolder(meta, files);
+            reportWrite({ target, ...result });
+            setNotice(result.failed.length ? `已放入 ${result.written.length} 个文件，${result.failed.length} 个失败` : `已放入 ${result.written.length} 个文件`);
+            window.clearTimeout(noticeTimer.current);
+            noticeTimer.current = window.setTimeout(() => setNotice(""), 2500);
             if (open) setRevision((value) => value + 1);
             else void preview.refresh();
         } catch (error) {
-            ctx.updateMetadata({ lastError: error instanceof Error ? error.message : String(error) });
+            reportWrite({ target, error: error instanceof Error ? error.message : String(error) });
         } finally {
             setBusy(false);
         }
@@ -544,6 +539,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     return <div
         className="wd-folder-card"
         data-workdesk-folder={meta?.folderId}
+        data-workdesk-folder-name={meta?.name}
         data-workdesk-folder-mode={meta?.mode}
         data-workdesk-folder-path={meta?.path || undefined}
         data-canvas-file-drop="true"

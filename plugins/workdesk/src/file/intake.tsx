@@ -3,6 +3,7 @@ import { canvasImportMedia } from "@infinite-canvas/plugin-sdk/builtin";
 import type { CanvasOverlayView, PluginContext } from "@infinite-canvas/plugin-sdk";
 import { FILE_NODE, FOLDER_NODE, FOLDER_SIZE, copyFolderInto, folderMeta, registerFolder, rememberFolder, resolveHandle, writeFiles } from "../folder/model";
 import { copyPathFolderInto, pathOfFile, writePathFiles } from "./path-source";
+import { reportWrite, type WriteFailure, type WriteResult, type WrittenFile } from "./receipt";
 import { FOLDER_DROP_EVENT } from "../shelf/drag";
 import { fileMeta, isMediaFile, storeIncomingFile } from "./model";
 
@@ -22,19 +23,21 @@ const CANVAS_FILES_RESULT_EVENT = "canvas:files-drop-result";
 
 type CanvasDropNode = { id: string; type: string; metadata?: Record<string, unknown>; fileCount?: number };
 
-async function writeIntoFolder(folderId: string, files: readonly File[]) {
-    try {
-        const resolved = await resolveHandle(folderId, "readwrite", true);
-        if (!resolved.ok) throw new Error(resolved.reason === "missing" ? "文件夹已失效，请重新添加文件夹卡片" : "文件夹授权已失效，请重新授权");
-        if (files.length === 0) throw new Error("没有可写入的文件");
-        const result = await writeFiles(resolved.handle, files);
-        if (result.names.length === 0) throw new Error(result.failed[0]?.error || "写入失败");
-        window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId } }));
-        return result;
-    } catch (error) {
-        window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId, error: error instanceof Error ? error.message : String(error) } }));
-        throw error;
-    }
+async function writeIntoFolder(folderId: string, files: readonly File[]): Promise<WriteResult> {
+    const resolved = await resolveHandle(folderId, "readwrite", true);
+    if (!resolved.ok) throw new Error(resolved.reason === "missing" ? "文件夹已失效，请重新添加文件夹卡片" : "文件夹授权已失效，请重新授权");
+    if (files.length === 0) throw new Error("没有可写入的文件");
+    const result = await writeFiles(resolved.handle, files);
+    // 有文件写成也要刷新卡片；全部失败时把错误写进卡片页脚。
+    window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, {
+        detail: result.written.length ? { folderId } : { folderId, error: result.failed[0]?.error || "写入失败" },
+    }));
+    return result;
+}
+
+/** 回执上的目标名：卡片标题优先，路径卡片退回目录名。 */
+function folderLabel(name: string, path: string): string {
+    return name || path.split(/[\\/]/).filter(Boolean).pop() || "文件夹";
 }
 
 async function directoryOf(item: DataTransferItem): Promise<FileSystemDirectoryHandle | null> {
@@ -65,6 +68,7 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
         const folderTargetOf = (element: Element | null) => {
             if (!element) return null;
             return {
+                name: element.getAttribute("data-workdesk-folder-name") ?? "",
                 path: element.getAttribute("data-workdesk-folder-path") ?? "",
                 folderId: element.getAttribute("data-workdesk-folder") ?? "",
                 mode: element.getAttribute("data-workdesk-folder-mode") ?? "",
@@ -119,24 +123,35 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
                 if (folderElement) {
                     const folder = folderTargetOf(folderElement);
                     if (!folder) return;
+                    const receiptTarget = folderLabel(folder.name, folder.path);
                     // 路径文件夹：直接写本机目录，不申请授权。
                     if (folder.path) {
                         try {
                             if (files.length === 0) throw new Error("没有可写入的文件");
-                            await writePathFiles(folder.path, files);
+                            const result = await writePathFiles(folder.path, files);
                             window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId: folder.folderId, path: folder.path } }));
+                            reportWrite({ target: receiptTarget, ...result });
                         } catch (pathError) {
-                            window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId: folder.folderId, path: folder.path, error: pathError instanceof Error ? pathError.message : String(pathError) } }));
+                            const message = pathError instanceof Error ? pathError.message : String(pathError);
+                            window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId: folder.folderId, path: folder.path, error: message } }));
+                            reportWrite({ target: receiptTarget, error: message });
                         }
                         return;
                     }
-                    if (folder.folderId) {
-                        // 只读卡片直接给提示，不去申请写入授权。
-                        if (folder.mode !== "readwrite") {
-                            window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId: folder.folderId, error: "这个文件夹是只读的，无法写入" } }));
-                        } else {
-                            await writeIntoFolder(folder.folderId, files);
-                        }
+                    if (!folder.folderId) return;
+                    // 只读卡片直接给提示，不去申请写入授权。
+                    if (folder.mode !== "readwrite") {
+                        const message = "这个文件夹是只读的，无法写入";
+                        window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId: folder.folderId, error: message } }));
+                        reportWrite({ target: receiptTarget, error: message });
+                        return;
+                    }
+                    try {
+                        reportWrite({ target: receiptTarget, ...(await writeIntoFolder(folder.folderId, files)) });
+                    } catch (error) {
+                        const message = error instanceof Error ? error.message : String(error);
+                        window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId: folder.folderId, error: message } }));
+                        reportWrite({ target: receiptTarget, error: message });
                     }
                     return;
                 }
@@ -206,23 +221,23 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
                 window.dispatchEvent(new CustomEvent(CANVAS_FILES_RESULT_EVENT, { detail: { ok: false, error: "这个文件夹是只读的，无法写入" } }));
                 return;
             }
+            const receiptTarget = folderLabel(folder.name, folder.path);
             const changed = () => window.dispatchEvent(new CustomEvent(FOLDER_CHANGED_EVENT, { detail: { folderId: folder.folderId, path: folder.path } }));
             void (async () => {
                 const nodes = detail?.nodes ?? [];
                 const files = [...(detail?.files ?? [])];
-                // 宿主按节点顺序产出文件；逐个节点写，写成功的才从画布删掉。
+                // 宿主按节点顺序产出文件；逐个节点写，整个节点的文件都写成才从画布删掉。
                 const batches = nodes.map((node) => ({ node, files: files.splice(0, node.fileCount ?? 0) }));
                 const consumed: string[] = [];
-                let failure: unknown = null;
+                const written: WrittenFile[] = [];
+                const failed: WriteFailure[] = [];
+                let kept = 0;
                 for (const batch of batches) {
                     // 文件夹卡片拖进来：在目标目录里新建同名子文件夹，把源目录内容复制进去。
                     if (batch.node.type === FOLDER_NODE) {
                         const source = folderMeta(batch.node.metadata);
-                        if (!source) {
-                            failure = new Error("文件夹卡片缺少目录信息");
-                            continue;
-                        }
                         try {
+                            if (!source) throw new Error("文件夹卡片缺少目录信息");
                             if (folder.path) {
                                 if (!source.path) throw new Error("只能把链接文件夹复制到链接文件夹里");
                                 await copyPathFolderInto(source.path, folder.path, source.name);
@@ -237,7 +252,8 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
                             changed();
                             consumed.push(batch.node.id);
                         } catch (error) {
-                            failure = error;
+                            failed.push({ name: batch.node.title || source?.name || "文件夹", error: error instanceof Error ? error.message : String(error) });
+                            kept += 1;
                         }
                         continue;
                     }
@@ -249,22 +265,22 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
                     }
                     if (batch.files.length === 0) continue;
                     try {
-                        if (folder.path) {
-                            await writePathFiles(folder.path, batch.files);
-                            changed();
-                        } else {
-                            await writeIntoFolder(folder.folderId, batch.files);
-                        }
-                        consumed.push(batch.node.id);
+                        const result = folder.path ? await writePathFiles(folder.path, batch.files) : await writeIntoFolder(folder.folderId, batch.files);
+                        written.push(...result.written);
+                        failed.push(...result.failed);
+                        if (result.failed.length === 0 && result.written.length > 0) consumed.push(batch.node.id);
+                        else kept += 1;
                     } catch (error) {
-                        failure = error;
+                        failed.push({ name: batch.node.title || "文件", error: error instanceof Error ? error.message : String(error) });
+                        kept += 1;
                     }
                 }
+                if (folder.path) changed();
                 if (consumed.length > 0) await canvas.transact([{ type: "delete_node", ids: consumed }]);
+                reportWrite({ target: receiptTarget, written, failed, note: kept > 0 ? `${kept} 个节点写入失败，已保留在画布上` : undefined });
                 window.dispatchEvent(new CustomEvent(CANVAS_FILES_RESULT_EVENT, {
-                    detail: consumed.length > 0 ? { ok: true } : { ok: false, error: failure instanceof Error ? failure.message : "没有可写入的文件" },
+                    detail: consumed.length > 0 ? { ok: true } : { ok: false, error: failed[0]?.error ?? "没有可写入的文件" },
                 }));
-                if (consumed.length === 0 && failure) throw failure;
             })().catch((error) => console.error("[workdesk] 画布文件写入失败", error));
         };
 

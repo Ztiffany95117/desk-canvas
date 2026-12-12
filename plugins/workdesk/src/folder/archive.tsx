@@ -1,6 +1,7 @@
 import { FolderInput } from "lucide-react";
 import type { PluginCanvas, PluginContext, PluginMenu } from "@infinite-canvas/plugin-sdk";
 import { loadHandle, permission, readFolders } from "../shelf/model";
+import { reportWrite, type WriteFailure, type WrittenFile } from "../file/receipt";
 import { registerFolder, rememberFolder, writeFiles, FILE_NODE } from "./model";
 
 type NodeLike = {
@@ -64,28 +65,43 @@ async function sourcesOf(ctx: PluginContext, node: NodeLike): Promise<Source[]> 
     return sources;
 }
 
-export type ArchiveResult = { written: number; removed: number; skipped: number; error?: string };
+export type ArchiveResult = { written: number; kept: number; skipped: number; failed: WriteFailure[]; target: string; error?: string };
 
 export async function archiveTo(ctx: PluginContext, canvas: PluginCanvas, nodeIds: readonly string[], handle: FileSystemDirectoryHandle): Promise<ArchiveResult> {
     const nodes = canvas.getSnapshot().nodes.filter((node) => nodeIds.includes(node.id)) as unknown as NodeLike[];
-    const files: File[] = [];
+    const target = handle.name || "文件夹";
     const archived: string[] = [];
+    const written: WrittenFile[] = [];
+    const failed: WriteFailure[] = [];
     let skipped = 0;
+    let kept = 0;
     for (const node of nodes) {
         const sources = await sourcesOf(ctx, node);
         if (sources.length === 0) {
             skipped += 1;
             continue;
         }
-        for (const source of sources) files.push(new File([source.blob], source.name, { type: source.blob.type || "application/octet-stream" }));
-        archived.push(node.id);
+        const files = sources.map((source) => new File([source.blob], source.name, { type: source.blob.type || "application/octet-stream" }));
+        try {
+            const result = await writeFiles(handle, files);
+            written.push(...result.written);
+            failed.push(...result.failed);
+            // 整个节点的文件都写成，才把这个节点从画布删掉；否则它的素材会跟着失败的文件一起消失。
+            if (result.failed.length === 0 && result.written.length > 0) archived.push(node.id);
+            else kept += 1;
+        } catch (error) {
+            failed.push({ name: node.title || "节点", error: error instanceof Error ? error.message : String(error) });
+            kept += 1;
+        }
     }
-    if (files.length === 0) return { written: 0, removed: 0, skipped, error: "这些节点在本地已经没有素材了（可能被清理过），换一个节点试试" };
-    const result = await writeFiles(handle, files);
-    if (result.names.length > 0 && archived.length > 0) {
+    if (written.length === 0 && failed.length === 0) {
+        return { written: 0, kept: 0, skipped, failed, target, error: "这些节点在本地已经没有素材了（可能被清理过），换一个节点试试" };
+    }
+    if (archived.length > 0) {
         await canvas.transact([{ type: "delete_node", ids: archived }]).catch(() => undefined);
     }
-    return { written: result.names.length, removed: archived.length, skipped, error: result.failed[0]?.error };
+    reportWrite({ target, written, failed, note: kept > 0 ? `${kept} 个节点写入失败，已保留在画布上` : undefined });
+    return { written: written.length, kept, skipped, failed, target, error: failed[0]?.error };
 }
 
 /** 当前待归档的节点；由「移入文件夹…」菜单项打开，由对话框浮层消费。 */

@@ -40,6 +40,11 @@ function ArchiveDialog({ ctx, ids }: { ctx: PluginContext; ids: readonly string[
             }
             const canvas = ctx.canvas();
             const result = await archiveTo(ctx, canvas, ids, handle);
+            if (result.kept > 0) {
+                setNote(`已写入 ${result.written} 个文件；${result.kept} 个节点写入失败，已保留在画布上`);
+                setBusy("");
+                return;
+            }
             if (result.written === 0) {
                 setNote(result.error ?? "没有写入任何文件");
                 setBusy("");
@@ -58,7 +63,7 @@ function ArchiveDialog({ ctx, ids }: { ctx: PluginContext; ids: readonly string[
                 <span>移入文件夹</span>
                 <button type="button" className="wd-icon-btn" title="关闭" onClick={() => closeArchive()}><X size={14} /></button>
             </header>
-            <p className="wd-modal-note">选中的 {ids.length} 个内容会复制到文件夹，写入成功后从画布移除。</p>
+            <p className="wd-modal-note">选中的 {ids.length} 个内容会复制到文件夹，写入成功后从画布移除；写入失败的内容会留在画布上。</p>
             <div className="wd-modal-list">
                 {folders.map((folder) => <button key={folder.id} type="button" className="wd-modal-row" disabled={!!busy}
                     onClick={() => void run(folder.name, () => resolveFolder(folder.id, true))}>
