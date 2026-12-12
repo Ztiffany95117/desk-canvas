@@ -2,8 +2,8 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { Copy, Minus, Square, X } from "lucide-react";
 import { windowBridge } from "@workbench/lib/desktop-bridge";
 
-const dragRegion = { WebkitAppRegion: "drag" } as CSSProperties;
-const noDragRegion = { WebkitAppRegion: "no-drag" } as CSSProperties;
+const dragRegion = { WebkitAppRegion: "drag" } as unknown as CSSProperties;
+const noDragRegion = { WebkitAppRegion: "no-drag" } as unknown as CSSProperties;
 
 const buttonClass = "flex h-6 w-9 items-center justify-center rounded transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
 
