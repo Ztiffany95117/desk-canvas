@@ -5,6 +5,7 @@ export const workdeskCss = `
 .wd-grow { flex: 1 1 auto; min-width: 0; }
 .wd-search { flex: 1 1 110px; min-width: 90px; }
 .wd-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
+.wd-scroll > * { flex: 0 0 auto; }
 .wd-folder { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--card); }
 .wd-folder-head { display: flex; align-items: center; gap: 4px; padding: 5px 6px; }
 .wd-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
