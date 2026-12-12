@@ -5,6 +5,7 @@ import { RouterProvider } from "react-router-dom";
 
 import { AppProviders } from "@infinite-canvas/workbench/components/layout/app-providers";
 
+import { WebDeprecationNotice } from "@/components/layout/web-deprecation-notice";
 import { initAnalytics } from "@/lib/analytics";
 import { router } from "./router";
 
@@ -18,6 +19,7 @@ createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
         <NavigationContext.Provider value={navigationTools}>
             <AppProviders>
+                <WebDeprecationNotice />
                 <RouterProvider router={router} />
             </AppProviders>
         </NavigationContext.Provider>

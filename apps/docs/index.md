@@ -3,10 +3,9 @@
 ## 项目介绍
 
 - [快速开始](/docs/overview/quick-start)
+- [从纯 Web 版迁移](/docs/overview/migrate-from-web)
 - [Codex App 插件](/docs/overview/codex-app-plugin)
 - [功能介绍](/docs/overview/features)
-- [Render 部署](/docs/overview/render)
-- [Docker 部署](/docs/overview/docker)
 - [第三方提示词来源](/docs/overview/third-party-prompt-repositories)
 
 ## 操作手册
@@ -43,6 +42,6 @@
 
 ## 说明
 
-- 推荐使用 CLI 本地版：作品、渠道凭据保存在启动时选定的目录，外部 Agent 通过 MCP 操作画布。
-- 纯 Web 版为静态站点：作品与 API Key 保存在当前浏览器，由浏览器直接请求模型服务，不支持外部 Agent 连接。
-- 两种模式都不提供云同步，跨设备可自行配置 WebDAV 同步插件。
+- 推荐使用 CLI 本地版或桌面版：作品、渠道凭据保存在启动时选定的目录，外部 Agent 通过 MCP 操作画布。
+- 纯 Web 版已停止更新，作品与 API Key 保存在当前浏览器；迁移方式见[从纯 Web 版迁移](/docs/overview/migrate-from-web)。
+- 本地版与桌面版都不提供云同步，跨设备可自行配置 WebDAV 同步插件。
