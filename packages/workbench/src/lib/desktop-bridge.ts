@@ -22,6 +22,12 @@ export type DesktopInsertPayload =
 
 type Bridges = {
     desktopShell?: { titleBar?: boolean };
+    desktopWindow?: {
+        minimize(): Promise<void>;
+        toggleMaximize(): Promise<boolean>;
+        close(): Promise<void>;
+        isMaximized(): Promise<boolean>;
+    };
     desktopClipboard?: {
         list(query: string, kind: "all" | "text" | "image"): Promise<DesktopClipboardEntry[]>;
         state(): Promise<DesktopClipboardState>;
@@ -49,6 +55,7 @@ type Bridges = {
 const host = window as unknown as Bridges;
 
 export const shellBridge = () => host.desktopShell;
+export const windowBridge = () => host.desktopWindow;
 export const clipboardBridge = () => host.desktopClipboard;
 export const screenshotBridge = () => host.desktopScreenshot;
 export const insertBridge = () => host.desktopInsert;

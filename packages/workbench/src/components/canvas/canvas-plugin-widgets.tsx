@@ -46,6 +46,10 @@ const DEFAULT_VISIBLE = new Set(["workdesk:shelf-widget"]);
 /** 靠近右边停留这么久，浮窗收回抽屉；留出时间让用户改主意（移开就取消）。 */
 const DRAWER_HOLD_MS = 700;
 const DRAG_OUT_THRESHOLD = 8;
+/** 右侧图标列宽度；抽屉展开时图标列并进同一块面板，不再压在面板上。 */
+const RAIL_WIDTH = 44;
+/** 抽屉内容区宽度（不含图标列）。 */
+const DRAWER_WIDTH = 392;
 
 const openOf = (id: string, state: CanvasWidgetState | undefined) => !(state?.hidden ?? !DEFAULT_VISIBLE.has(id));
 
@@ -116,32 +120,6 @@ const WidgetFrame = memo(function WidgetFrame({ id, title, icon, rect, theme, ct
         {RESIZE_HANDLES.map(([dir, className]) => <span key={dir} title="拖动缩放" className={`pointer-events-none absolute rounded-full opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 ${className}`}
             style={{ background: theme.toolbar.border }} onPointerDown={(event) => callbacks.onResize(id, rect, event, dir)} />)}
     </section>;
-});
-
-/** 右侧抽屉：从图标那一列向左滑出，给需要大面积展示的插件用。 */
-const DrawerFrame = memo(function DrawerFrame({ id, title, width, theme, ctx, Content, onClose }: {
-    id: string;
-    title: string;
-    width: number;
-    theme: CanvasTheme;
-    ctx: PluginContext;
-    Content: PluginCanvasWidget["Content"];
-    onClose: () => void;
-}) {
-    return <SlideIn from="right" mode="drawer" id={id}
-        className="pointer-events-auto absolute bottom-[92px] right-3 top-[72px] flex flex-col overflow-hidden rounded-xl border shadow-2xl"
-        style={{ width, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
-        <header className="flex select-none items-center gap-2 border-b px-3 py-2 text-[12px] font-medium" style={{ borderColor: theme.toolbar.border }}>
-            <span className="truncate">{title}</span>
-            <span className="flex-1" />
-            <button type="button" className="cursor-pointer rounded px-1 text-[14px] leading-none opacity-60 hover:opacity-100" title="收起到图标" onClick={onClose}>×</button>
-        </header>
-        <div className="thin-scrollbar min-h-0 flex-1 overflow-auto p-3">
-            <PluginBoundary pluginId={ctx.id} contributionId={`builtin:canvas-widgets/${id}`} callbackName="Content" resetKey={`${ctx.id}:${id}`}>
-                <Content ctx={ctx} />
-            </PluginBoundary>
-        </div>
-    </SlideIn>;
 });
 
 /** 画布页浮动窗口：图标点开是抽屉/底部面板，按住图标拖出来才变浮窗，位置与尺寸按项目记住。 */
@@ -277,10 +255,39 @@ export const CanvasPluginWidgets = memo(function CanvasPluginWidgets({ session }
 
     const open = useCallback(({ item, entry }: WidgetItem) => {
         const state = stored[entry.id];
-        patch(entry.id, { hidden: false, mode: state?.mode ?? (item.dock === "bottom" ? "bottom" : "drawer") });
-    }, [patch, stored]);
+        const mode = state?.mode ?? (item.dock === "bottom" ? "bottom" : "drawer");
+        // 抽屉只有一个位置：打开新的就把别的抽屉收起来，避免两块面板叠在一起。
+        if (mode === "drawer") {
+            for (const other of items) {
+                if (other.entry.id === entry.id) continue;
+                if (openOf(other.entry.id, stored[other.entry.id]) && presentationOf(stored[other.entry.id], other.item) === "drawer") {
+                    patch(other.entry.id, { hidden: true });
+                }
+            }
+        }
+        patch(entry.id, { hidden: false, mode });
+    }, [items, patch, stored]);
 
     if (items.length === 0) return null;
+
+    const drawer = items.find((widget) => openOf(widget.entry.id, stored[widget.entry.id]) && presentationOf(stored[widget.entry.id], widget.item) === "drawer");
+    const rail = <div className={`flex shrink-0 flex-col items-center gap-1 py-1.5 ${drawer ? "border-l px-1" : ""}`} style={{ width: RAIL_WIDTH, borderColor: theme.toolbar.border }}>
+        {items.map((widget) => {
+            const active = openOf(widget.entry.id, stored[widget.entry.id]);
+            return <button key={widget.entry.id} type="button" title={`${widget.item.title}（按住可拖成浮窗）`} aria-label={widget.item.title} aria-pressed={active}
+                data-widget-icon={widget.entry.id} data-active={active}
+                className="flex size-8 cursor-grab items-center justify-center rounded-lg opacity-70 transition hover:bg-accent hover:opacity-100 data-[active=true]:opacity-100 data-[active=true]:bg-accent active:cursor-grabbing"
+                style={{ color: active ? theme.toolbar.activeText : theme.node.text }}
+                onPointerDown={(event) => { dragOut(widget, event); }}
+                onClick={() => {
+                    // 拖出浮窗后浏览器仍会补一次 click，别让它把刚展开的浮窗又收起来。
+                    if (Date.now() - dragMovedAt.current < 300) return;
+                    const state = stored[widget.entry.id];
+                    if (openOf(widget.entry.id, state)) patch(widget.entry.id, { hidden: true });
+                    else open(widget);
+                }}>{widget.item.icon}</button>;
+        })}
+    </div>;
 
     return <div ref={containerRef} className="pointer-events-none absolute inset-0 z-[60]">
         {items.map((widget) => {
@@ -301,26 +308,25 @@ export const CanvasPluginWidgets = memo(function CanvasPluginWidgets({ session }
                     </PluginBoundary>
                 </SlideIn>;
             }
-            const width = Math.min(Math.max(item.defaultRect.width + 120, 360), 560);
-            return <DrawerFrame key={entry.id} id={entry.id} title={item.title} width={width} theme={theme} ctx={ctx} Content={item.Content}
-                onClose={() => patch(entry.id, { hidden: true })} />;
+            return null;
         })}
-        <div className="pointer-events-auto absolute right-3 top-16 flex flex-col gap-1">
-            {items.map((widget) => {
-                const active = openOf(widget.entry.id, stored[widget.entry.id]);
-                return <button key={widget.entry.id} type="button" title={`${widget.item.title}（按住可拖成浮窗）`} aria-label={widget.item.title} aria-pressed={active}
-                    data-widget-icon={widget.entry.id} data-active={active}
-                    className="flex size-8 cursor-grab items-center justify-center rounded-lg border opacity-70 shadow transition hover:opacity-100 data-[active=true]:opacity-100 data-[active=true]:ring-1 data-[active=true]:ring-primary active:cursor-grabbing"
-                    style={{ background: active ? theme.toolbar.activeBg : theme.toolbar.panel, borderColor: theme.toolbar.border, color: active ? theme.toolbar.activeText : theme.node.text }}
-                    onPointerDown={(event) => { dragOut(widget, event); }}
-                    onClick={() => {
-                        // 拖出浮窗后浏览器仍会补一次 click，别让它把刚展开的浮窗又收起来。
-                        if (Date.now() - dragMovedAt.current < 300) return;
-                        const state = stored[widget.entry.id];
-                        if (openOf(widget.entry.id, state)) patch(widget.entry.id, { hidden: true });
-                        else open(widget);
-                    }}>{widget.item.icon}</button>;
-            })}
+        {/* 抽屉与图标列是同一块面板：展开时从右边长出内容，图标列留在最右侧，不再互相遮挡。 */}
+        <div data-widget-dock="true"
+            className={`pointer-events-auto absolute right-3 top-16 flex overflow-hidden rounded-xl border shadow-2xl transition-[width] duration-200 ${drawer ? "bottom-20" : "h-fit"}`}
+            style={{ width: drawer ? RAIL_WIDTH + DRAWER_WIDTH + 1 : RAIL_WIDTH + 2, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
+            {drawer ? <div className="flex min-w-0 flex-1 flex-col" style={{ width: DRAWER_WIDTH }}>
+                <header className="flex select-none items-center gap-2 border-b px-3 py-2 text-[12px] font-medium" style={{ borderColor: theme.toolbar.border }}>
+                    <span className="truncate">{drawer.item.title}</span>
+                    <span className="flex-1" />
+                    <button type="button" className="cursor-pointer rounded px-1 text-[14px] leading-none opacity-60 hover:opacity-100" title="收起到图标" onClick={() => patch(drawer.entry.id, { hidden: true })}>×</button>
+                </header>
+                <div className="thin-scrollbar min-h-0 flex-1 overflow-auto p-3">
+                    <PluginBoundary pluginId={drawer.ctx.id} contributionId={`builtin:canvas-widgets/${drawer.entry.id}`} callbackName="Content" resetKey={`${drawer.ctx.id}:${drawer.entry.id}`}>
+                        <drawer.item.Content ctx={drawer.ctx} />
+                    </PluginBoundary>
+                </div>
+            </div> : null}
+            {rail}
         </div>
     </div>;
 });

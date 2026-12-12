@@ -1,13 +1,100 @@
-import type { CSSProperties } from "react";
-import { shellBridge } from "@workbench/lib/desktop-bridge";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useMatch } from "react-router-dom";
+import { Copy, Minus, Square, X } from "lucide-react";
+import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
+import { windowBridge } from "@workbench/lib/desktop-bridge";
 
 const dragRegion = { WebkitAppRegion: "drag" } as unknown as CSSProperties;
+const noDragRegion = { WebkitAppRegion: "no-drag" } as unknown as CSSProperties;
+/** 指针离开顶部后等这么久再淡出，避免一划过就消失。 */
+const HIDE_DELAY = 1200;
+/** 指针进入窗口顶部这么多像素就唤出标题栏。 */
+const REVEAL_BAND = 6;
+const BAR_HEIGHT = 28;
 
 /**
- * 桌面版的窗口拖动条：最小化/最大化/关闭由主进程的原生标题栏覆盖层绘制，
- * 指针靠近顶部才出现，所以这里只留一条可拖动的空白。
+ * 桌面版自绘标题栏：浮在界面顶部，不占布局高度。
+ * 左边是当前画布名（不在画布页时显示应用名），右边是最小化、最大化、关闭；
+ * 指针不在顶部时整条（名称与按钮一起）淡出，鼠标回到顶部再出现。
  */
 export function DesktopTitleBar() {
-    if (!shellBridge()?.titleBar) return null;
-    return <div data-slot="desktop-title-bar" className="h-8 shrink-0 select-none" style={dragRegion} />;
+    const bridge = windowBridge();
+    const match = useMatch("/canvas/:projectId");
+    const projectId = match?.params.projectId;
+    const projectTitle = useCanvasStore((state) => (projectId ? state.projects.find((project) => project.id === projectId)?.title : undefined));
+    const [revealed, setRevealed] = useState(false);
+    const [maximized, setMaximized] = useState(false);
+    const hideTimer = useRef<number | undefined>(undefined);
+
+    useEffect(() => {
+        if (!bridge) return;
+        void bridge.isMaximized().then(setMaximized, () => undefined);
+    }, [bridge]);
+
+    useEffect(() => {
+        if (!bridge) return;
+        const keep = () => {
+            window.clearTimeout(hideTimer.current);
+            setRevealed(true);
+        };
+        const schedule = () => {
+            window.clearTimeout(hideTimer.current);
+            hideTimer.current = window.setTimeout(() => setRevealed(false), HIDE_DELAY);
+        };
+        const onMove = (event: PointerEvent) => {
+            if (event.clientY <= REVEAL_BAND) {
+                keep();
+                return;
+            }
+            if (event.clientY > BAR_HEIGHT + 4) schedule();
+        };
+        const onLeave = () => schedule();
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerout", onLeave);
+        window.addEventListener("blur", onLeave);
+        return () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerout", onLeave);
+            window.removeEventListener("blur", onLeave);
+            window.clearTimeout(hideTimer.current);
+        };
+    }, [bridge]);
+
+    if (!bridge) return null;
+    const title = projectTitle?.trim() || "无限画布";
+    const toggle = () => {
+        void bridge.toggleMaximize().then(setMaximized, () => undefined);
+    };
+
+    return (
+        <div
+            data-slot="desktop-title-bar"
+            data-revealed={revealed ? "true" : undefined}
+            className={`pointer-events-none fixed inset-x-0 top-0 z-[120] flex select-none items-center justify-between bg-background/85 pl-3 pr-1 text-muted-foreground backdrop-blur-sm transition-opacity duration-150 ${revealed ? "pointer-events-auto opacity-100" : "opacity-0"}`}
+            style={{ height: BAR_HEIGHT }}
+            onPointerEnter={() => {
+                window.clearTimeout(hideTimer.current);
+                setRevealed(true);
+            }}
+            onPointerLeave={() => {
+                window.clearTimeout(hideTimer.current);
+                hideTimer.current = window.setTimeout(() => setRevealed(false), HIDE_DELAY);
+            }}
+        >
+            <div className="flex min-w-0 flex-1 items-center gap-2 text-[11px] tracking-wide" style={dragRegion} onDoubleClick={toggle}>
+                <span data-slot="desktop-title" className="truncate">{title}</span>
+            </div>
+            <div className="flex shrink-0 items-center" style={noDragRegion}>
+                <button type="button" aria-label="最小化" title="最小化" className="flex h-6 w-9 items-center justify-center rounded transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring" onClick={() => void bridge.minimize()}>
+                    <Minus className="size-3.5" aria-hidden />
+                </button>
+                <button type="button" aria-label={maximized ? "还原" : "最大化"} title={maximized ? "还原" : "最大化"} className="flex h-6 w-9 items-center justify-center rounded transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring" onClick={toggle}>
+                    {maximized ? <Copy className="size-3" aria-hidden /> : <Square className="size-3" aria-hidden />}
+                </button>
+                <button type="button" aria-label="关闭" title="关闭" className="flex h-6 w-9 items-center justify-center rounded transition-colors hover:bg-destructive hover:text-destructive-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring" onClick={() => void bridge.close()}>
+                    <X className="size-3.5" aria-hidden />
+                </button>
+            </div>
+        </div>
+    );
 }
