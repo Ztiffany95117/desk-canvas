@@ -28,6 +28,12 @@ function safeName(name: string) {
 
 type Source = { name: string; blob: Blob };
 
+// 画布节点的素材分两处存：图片在 images（键形如 image:xxx），视频音频在 media。
+async function readAsset(ctx: PluginContext, key: string): Promise<Blob | null> {
+    const read = key.startsWith("image:") ? ctx.images.read(key, undefined, ctx.signal) : ctx.media.read(key, undefined, ctx.signal);
+    return read.catch(() => null);
+}
+
 // 画布节点的素材都在存储层：按 storageKey 取回原始字节，再写到用户选的磁盘目录。
 async function sourcesOf(ctx: PluginContext, node: NodeLike): Promise<Source[]> {
     const metadata = node.metadata ?? {};
@@ -47,12 +53,12 @@ async function sourcesOf(ctx: PluginContext, node: NodeLike): Promise<Source[]> 
     for (const image of ordered) {
         if (!image.storageKey) continue;
         index += 1;
-        const blob = await ctx.media.read(image.storageKey, undefined, ctx.signal).catch(() => null);
+        const blob = await readAsset(ctx, image.storageKey);
         if (!blob) continue;
         sources.push({ name: `${title}${index > 1 ? `-${index}` : ""}${extensionOf(image.mimeType, ".png")}`, blob });
     }
     if (sources.length === 0 && typeof metadata.storageKey === "string") {
-        const blob = await ctx.media.read(metadata.storageKey, undefined, ctx.signal).catch(() => null);
+        const blob = await readAsset(ctx, metadata.storageKey);
         if (blob) {
             const mimeType = typeof metadata.mimeType === "string" ? metadata.mimeType : undefined;
             sources.push({ name: `${title}${extensionOf(mimeType, ".bin")}`, blob });
@@ -99,7 +105,8 @@ export async function archiveTo(ctx: PluginContext, canvas: PluginCanvas, nodeId
         }
     }
     if (written.length === 0 && failed.length === 0) {
-        return { written: 0, kept: 0, skipped, failed, target: label, error: "这些节点在本地已经没有素材了（可能被清理过），换一个节点试试" };
+        const names = nodes.slice(0, 2).map((node) => node.title || "未命名节点").join("、");
+        return { written: 0, kept: 0, skipped, failed, target: label, error: `${names || "选中的内容"}在存储里找不到素材（可能被清理过），换一个试试` };
     }
     if (archived.length > 0) {
         await canvas.transact([{ type: "delete_node", ids: archived }]).catch(() => undefined);
