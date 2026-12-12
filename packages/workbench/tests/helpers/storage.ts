@@ -1,6 +1,6 @@
 import type { StorageAdapter, StorageCollection } from "@infinite-canvas/shared/storage";
 import { canCompareChatSync, canCompareWorkSync, nextRecordUpdatedAt, ordinaryChatWrite, sameWorkOwner, serializeCanvasDocument, serializeStandaloneWork, storedChatSyncRecord, storedWorkSyncRecord, StorageError, type ChatSyncRecord } from "@infinite-canvas/shared/storage-data";
-import { canvasDocumentSchema, sameCanvasVideoRun, type CanvasDocument, type PluginStandaloneWork } from "@infinite-canvas/shared/canvas/schema/canvas";
+import { canvasDocumentSchema, type PluginStandaloneWork } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { finishPluginVideoReceipt, ModelExecutionError, storedPluginVideoReceipt, type WebPluginVideoReceipt } from "@infinite-canvas/shared/model-http";
 import { pluginSyncStorageKey } from "@infinite-canvas/shared/sync-data";
 import { applyAssetEdits, assetLibraryKey } from "@infinite-canvas/shared/sync-records";
@@ -41,7 +41,6 @@ export function createMemoryStorage(files: Partial<Pick<StorageAdapter, "images"
     const plugins = new Map<string, StorageCollection>();
     const projectValues = new Map<string, unknown>();
     const savedVideoTasks = new Map<string, WebPluginVideoReceipt>();
-    const canvasVideoConnections = new Map<string, { identity: string; fingerprint: string }>();
     const images = files.images ?? createMemoryCollection(), media = files.media ?? createMemoryCollection(), previews = files.previews ?? createMemoryCollection();
     const works = new Map<string, PluginStandaloneWork>();
     const workTimes = new Map<string, string>();
@@ -105,17 +104,6 @@ export function createMemoryStorage(files: Partial<Pick<StorageAdapter, "images"
                 savedVideoTasks.set(receipt.id, receipt);
                 return structuredClone(receipt);
             },
-        },
-        async canvasVideoConnection(task, identity, originalFingerprint) {
-            const key = JSON.stringify([task.projectId, task.nodeId, task.runId]);
-            const existing = canvasVideoConnections.get(key);
-            if (existing) return existing.identity === identity && (originalFingerprint === undefined || originalFingerprint === existing.fingerprint) ? existing.fingerprint : null;
-            if (originalFingerprint === undefined) return null;
-            const document = projectValues.get(task.projectId) as CanvasDocument | undefined;
-            const bound = document?.nodes.find((node) => node.id === task.nodeId && node.type === "video")?.metadata?.webVideoTask;
-            if (!bound || document?.id !== task.projectId || !sameCanvasVideoRun(bound, task)) return null;
-            canvasVideoConnections.set(key, { identity, fingerprint: originalFingerprint });
-            return originalFingerprint;
         },
         projects: {
             ...createMemoryCollection(projectValues),

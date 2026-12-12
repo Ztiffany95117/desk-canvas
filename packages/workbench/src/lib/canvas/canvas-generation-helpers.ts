@@ -8,7 +8,7 @@ import type { CanvasNodeGenerationMode } from "@workbench/components/canvas/canv
 import type { ImageAngleParams, ReadonlyCanvasNode } from "@infinite-canvas/plugin-sdk";
 import type { ReferenceImage } from "@workbench/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@workbench/types/media";
-import { CanvasNodeType, isCanvasTaskBinding, isWebVideoTaskOwner, type CanvasMediaReference, type CanvasNodeData } from "@infinite-canvas/shared/canvas/schema/canvas";
+import { CanvasNodeType, isCanvasTaskBinding, type CanvasMediaReference, type CanvasNodeData } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { readNodeResource } from "@workbench/lib/canvas/node-registry";
 import type { ScopeBinding } from "@infinite-canvas/plugin-sdk/runtime";
 
@@ -70,25 +70,8 @@ export function buildGenerationConfig(config: AiConfig, node: ReadonlyCanvasNode
     };
 }
 
-export function hasResumableVideoTask(projectId: string, node: ReadonlyCanvasNode, localMode: boolean) {
-    const task = node.metadata?.webVideoTask;
-    return !localMode && !!task && !task.paused && isWebVideoTaskOwner(projectId, node, task);
-}
-
-export function resetWebVideoSubmission(node: CanvasNodeData): CanvasNodeData {
-    if (!node.metadata?.webVideoSubmissionId) return node;
-    const metadata = { ...node.metadata };
-    delete metadata.webVideoSubmissionId;
-    if (node.type === CanvasNodeType.Video && !metadata.webVideoTask) {
-        metadata.status = "error";
-        metadata.errorDetails = "未取得视频任务编号，请先核对已提交的生成，再决定是否重新生成。";
-    }
-    return { ...node, metadata };
-}
-
 export function resetInterruptedGeneration(nodes: CanvasNodeData[], projectId: string, localMode: boolean) {
-    const current = nodes.map((original) => {
-        const node = resetWebVideoSubmission(original);
+    const current = nodes.map((node) => {
         const tasks = node.metadata?.tasks;
         if (!tasks?.length) return node;
         const owned = tasks.filter((task) => localMode && isCanvasTaskBinding(projectId, node, task));
@@ -99,11 +82,6 @@ export function resetInterruptedGeneration(nodes: CanvasNodeData[], projectId: s
         for (const binding of node.metadata?.tasks ?? []) {
             activeNodes.add(node.id);
             activeNodes.add(binding.sourceId);
-        }
-        const task = node.metadata?.webVideoTask;
-        if (task && hasResumableVideoTask(projectId, node, localMode)) {
-            activeNodes.add(node.id);
-            activeNodes.add(task.sourceId);
         }
     }
     return current.map<CanvasNodeData>((node) => {

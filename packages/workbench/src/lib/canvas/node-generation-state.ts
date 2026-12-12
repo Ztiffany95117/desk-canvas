@@ -1,6 +1,6 @@
 import type { CanvasDocumentOp } from "@infinite-canvas/shared/canvas/ops/apply";
 import type { CanvasSnapshot, ReadonlyCanvasNode } from "@infinite-canvas/plugin-sdk";
-import { isCanvasTaskBinding, isWebVideoTaskOwner, type CanvasWebVideoTask } from "@infinite-canvas/shared/canvas/schema/canvas";
+import { isCanvasTaskBinding } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { ModelExecutionError } from "@infinite-canvas/shared/model-http";
 
 export type CanvasGenerationRequest = {
@@ -9,19 +9,11 @@ export type CanvasGenerationRequest = {
     runningNodeId: string;
     controller: AbortController;
     mediaTarget?: { revision: number; type: string; originType?: string; slotId?: string };
-    webVideoSubmissionId?: string;
-    webVideoTask?: CanvasWebVideoTask;
     release: () => void;
 };
 
 /** 有原任务时只能恢复；缺少恢复上下文不能改投一次新生成。 */
 export function resolveNodeRetryTarget(projectId: string, node: ReadonlyCanvasNode, slotId: string | undefined, canRestoreTasks: boolean) {
-    const webTask = node.metadata?.webVideoTask;
-    if (webTask) {
-        if (!isWebVideoTaskOwner(projectId, node, webTask)) throw new ModelExecutionError("MODEL_TASK_CONFLICT");
-        if (canRestoreTasks) throw new ModelExecutionError("MODEL_CONFIG_MISSING");
-        return { kind: "video" as const };
-    }
     const bindings = node.metadata?.tasks?.filter((binding) => slotId === undefined || binding.slotId === slotId);
     if (bindings?.length) {
         if (bindings.some((binding) => !isCanvasTaskBinding(projectId, node, binding))) throw new ModelExecutionError("MODEL_TASK_CONFLICT");

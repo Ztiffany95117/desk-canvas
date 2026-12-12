@@ -25,22 +25,6 @@ export const canvasMediaReferenceSchema = z.union([
     z.object({ kind: mediaKindSchema, url: z.string().min(1) }).strict(),
 ]);
 export type CanvasMediaReference = z.infer<typeof canvasMediaReferenceSchema>;
-export const webVideoTaskSchema = z.object({
-    projectId: z.string().min(1), nodeId: z.string().min(1), sourceId: z.string().min(1), runId: z.string().min(1), id: z.string().min(1),
-    model: z.string().refine((value) => {
-        const separator = value.indexOf("::");
-        return separator > 0 && separator + 2 < value.length;
-    }),
-    scriptId: z.string().min(1), script: z.string().min(1), paused: z.boolean(),
-}).strict();
-export type CanvasWebVideoTask = z.infer<typeof webVideoTaskSchema>;
-export function sameCanvasVideoRun(a: CanvasWebVideoTask, b: CanvasWebVideoTask) {
-    return a.projectId === b.projectId && a.nodeId === b.nodeId && a.sourceId === b.sourceId && a.runId === b.runId &&
-        a.id === b.id && a.model === b.model && a.scriptId === b.scriptId && a.script === b.script;
-}
-export function isWebVideoTaskOwner(projectId: string, node: { readonly id: string; readonly type: string }, binding: CanvasWebVideoTask): boolean {
-    return node.type === CanvasNodeType.Video && binding.nodeId === node.id && binding.projectId === projectId;
-}
 export const nodeMetadataSchema = z.object({
     content: z.string().optional(),
     composerContent: z.string().optional(),
@@ -80,8 +64,6 @@ export const nodeMetadataSchema = z.object({
     bytes: z.number().optional(),
     durationMs: z.number().optional(),
     tasks: z.array(z.object({ taskId: z.string(), projectId: z.string(), nodeId: z.string(), slotId: z.string().optional(), sourceId: z.string() })).optional(),
-    webVideoSubmissionId: z.string().min(1).optional(),
-    webVideoTask: webVideoTaskSchema.optional(),
     groupId: z.string().optional(),
     interactive: z.boolean().optional(),
 }).passthrough();
