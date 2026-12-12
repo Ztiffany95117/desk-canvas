@@ -23,6 +23,8 @@ try {
     await packager({
         dir: temporary, out: fileURLToPath(new URL("dist/", import.meta.url)), name: "InfiniteCanvas",
         appBundleId: "com.infinitecanvas.desktop", electronVersion: pkg.devDependencies.electron,
+        // 网络拉不动 electron 时可把已有压缩包放在目录里，用 ELECTRON_ZIP_DIR 指过去直接解压。
+        ...(process.env.ELECTRON_ZIP_DIR ? { electronZipDir: process.env.ELECTRON_ZIP_DIR } : {}),
         asar: false, prune: false, overwrite: true,
         afterCopy: [async ({ buildPath }) => {
             // hoisted 布局会生成实体目录，避免 Windows 无符号链接权限时复制 .pnpm 失败。
