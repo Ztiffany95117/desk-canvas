@@ -134,7 +134,8 @@ async function listPathTree(root: string): Promise<ShelfEntry[]> {
     return out;
 }
 
-// 子文件夹按需展开：点一下才读目录内容，避免一次递归扫全盘。function DirNode({ name, path, handle, osPath, depth, keyword, filter, sort, mode, onStart, onStartFolder }: { name: string; path: string; handle?: FileSystemDirectoryHandle; osPath?: string; depth: number; keyword: string; filter: ShelfKind | "all"; sort: (typeof SORTS)[number]["value"]; mode: "grid" | "list"; onStart: StartDrag; onStartFolder: StartFolderDrag }) {
+// 子文件夹按需展开：点一下才读目录内容，避免一次递归扫全盘。
+function DirNode({ name, path, handle, osPath, depth, keyword, filter, sort, mode, onStart, onStartFolder }: { name: string; path: string; handle?: FileSystemDirectoryHandle; osPath?: string; depth: number; keyword: string; filter: ShelfKind | "all"; sort: (typeof SORTS)[number]["value"]; mode: "grid" | "list"; onStart: StartDrag; onStartFolder: StartFolderDrag }) {
     const [open, setOpen] = useState(false);
     const [kids, setKids] = useState<{ folders: ShelfSubfolder[]; files: ShelfEntry[] }>();
     const [busy, setBusy] = useState(false);
