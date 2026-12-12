@@ -3,6 +3,7 @@
 ## 项目介绍
 
 - [快速开始](/docs/overview/quick-start)
+- [产品定位](/docs/overview/positioning)
 - [从纯 Web 版迁移](/docs/overview/migrate-from-web)
 - [Codex App 插件](/docs/overview/codex-app-plugin)
 - [功能介绍](/docs/overview/features)

@@ -4,6 +4,7 @@
   "defaultOpen": true,
   "pages": [
     "quick-start",
+    "positioning",
     "migrate-from-web",
     "codex-app-plugin",
     "features",

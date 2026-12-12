@@ -31,14 +31,14 @@ export default function HomePage() {
         <div>
           <div className="inline-flex items-center gap-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
             <Rocket className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-            开源 AI 图片创作工作台
+            开源设计工作台
           </div>
           <h1 className="mt-6 max-w-3xl text-4xl font-semibold leading-tight text-zinc-950 dark:text-zinc-50 md:text-6xl [font-family:var(--font-display)]">
             {appName}
             <span className="block text-zinc-500 dark:text-zinc-400">文档中心</span>
           </h1>
           <p className="mt-6 max-w-2xl text-base leading-8 text-zinc-600 dark:text-zinc-400">
-            面向图片创作的无限画布，把画布编排、AI 生成、参考图编辑、提示词库和素材沉淀放在同一个工作流里。
+            面向设计师日常工作的无限画布：置物架镜像本机文件夹，AI 生成的图片直接落成画布节点，文件管理和创作放在同一个工作流里。
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Link
@@ -112,5 +112,5 @@ export default function HomePage() {
 
 export const metadata: Metadata = {
   title: `${appName}文档中心`,
-  description: '面向图片创作的无限画布，把画布编排、AI 生成、参考图编辑、提示词库和素材沉淀放在同一个工作流里。',
+  description: '面向设计师日常工作的无限画布：置物架镜像本机文件夹，AI 生成的图片直接落成画布节点，文件管理和创作放在同一个工作流里。',
 };

@@ -13,10 +13,10 @@
 </p>
 
 <p align="center">
-  <a href="apps/docs/content/docs/overview/quick-start.mdx">快速开始</a> · <a href="apps/docs/content/docs/overview/features.mdx">功能介绍</a> · <a href="apps/docs/content/docs/overview/migrate-from-web.mdx">从纯 Web 版迁移</a> · <a href="apps/docs/content/docs/canvas/canvas-node-manual.mdx">画布节点操作手册</a> · <a href="apps/docs/content/docs/canvas/canvas-shortcuts.mdx">画布快捷键</a> · <a href="SECURITY.md">漏洞提交</a> · <a href="apps/docs/content/docs/progress/todo.mdx">待办事项</a> · <a href="apps/cli/README.md">CLI 本地版</a> · <a href="agent-plugins/infinite-canvas">Codex / ZCode 插件</a>
+  <a href="apps/docs/content/docs/overview/quick-start.mdx">快速开始</a> · <a href="apps/docs/content/docs/overview/positioning.mdx">产品定位</a> · <a href="apps/docs/content/docs/overview/features.mdx">功能介绍</a> · <a href="apps/docs/content/docs/overview/migrate-from-web.mdx">从纯 Web 版迁移</a> · <a href="apps/docs/content/docs/canvas/canvas-node-manual.mdx">画布节点操作手册</a> · <a href="apps/docs/content/docs/canvas/canvas-shortcuts.mdx">画布快捷键</a> · <a href="SECURITY.md">漏洞提交</a> · <a href="apps/docs/content/docs/progress/todo.mdx">待办事项</a> · <a href="apps/cli/README.md">CLI 本地版</a> · <a href="agent-plugins/infinite-canvas">Codex / ZCode 插件</a>
 </p>
 
-无限画布是一款面向图片创作的开源工作台。它把画布编排、AI 图片生成、参考图编辑、对话助手、提示词库和素材沉淀放在同一个界面里，适合用来探索视觉方案并连续迭代图片结果。
+无限画布是一款面向设计师日常工作的开源工作台，室内设计为主，兼顾其他设计工作。它把本机文件管理、画布编排、AI 图片生成、参考图编辑、对话助手、提示词库和素材沉淀放在同一个界面里：置物架镜像本机文件夹，文件夹可以做成画布上的卡片并读写原文件，AI 生成的结果直接落成画布节点，适合探索视觉方案并连续迭代。
 
 > **纯 Web 版已停止更新。** 已有作品仍保存在浏览器里，请先按[从纯 Web 版迁移](apps/docs/content/docs/overview/migrate-from-web.mdx)导出，再改用 CLI 本地版或桌面版。
 
@@ -27,6 +27,7 @@
 
 ## 核心功能
 
+- 文件与文件夹：置物架镜像本机目录，文件夹可做成画布卡片并读写原文件，任意文件拖进画布成为文件节点，双击用系统默认程序打开。
 - 无限画布：多画布项目、节点拖拽缩放、连线、小地图、撤销重做、导入导出。
 - AI 创作：使用你配置的模型渠道，支持文生图、图生图、参考图编辑、文本问答、音频和视频生成。
 - 画布助手：围绕选中节点和上游节点对话、生图，并把结果插回画布。
