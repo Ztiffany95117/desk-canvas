@@ -9,9 +9,9 @@ import { registerFolder, rememberFolder, resolveHandle, writeFiles } from "../fo
 import { SHELF_DROP_EVENT } from "../file/intake";
 import { reportWrite } from "../file/receipt";
 import { useShelfDrag } from "./drag";
-import { hasFolderBridge, listPath, writePathFiles, type PathEntry } from "../file/path-source";
+import { hasFolderBridge, listPath, listPathInfo, writePathFiles, type PathEntry } from "../file/path-source";
 
-type Slot = { folder: ShelfFolder; status: FolderStatus; entries: ShelfEntry[]; folders: ShelfSubfolder[]; message?: string; all?: ShelfEntry[] };
+type Slot = { folder: ShelfFolder; status: FolderStatus; entries: ShelfEntry[]; folders: ShelfSubfolder[]; message?: string; all?: ShelfEntry[]; truncated?: boolean };
 
 const FILTERS: { value: ShelfKind | "all"; label: string }[] = [
     { value: "all", label: "全部" },
@@ -118,8 +118,23 @@ function pathFolders(rows: readonly PathEntry[]): ShelfSubfolder[] {
     return rows.filter((row) => row.kind === "folder").map((row) => ({ name: row.name, path: row.path, osPath: row.path }));
 }
 
-// 子文件夹按需展开：点一下才读目录内容，避免一次递归扫全盘。
-function DirNode({ name, path, handle, osPath, depth, keyword, filter, sort, mode, onStart, onStartFolder }: { name: string; path: string; handle?: FileSystemDirectoryHandle; osPath?: string; depth: number; keyword: string; filter: ShelfKind | "all"; sort: (typeof SORTS)[number]["value"]; mode: "grid" | "list"; onStart: StartDrag; onStartFolder: StartFolderDrag }) {
+// 链接文件夹拿不到句柄，按路径逐层递归；深度与总量和句柄版一致，避免大目录卡死。
+async function listPathTree(root: string): Promise<ShelfEntry[]> {
+    const out: ShelfEntry[] = [];
+    const walk = async (path: string, depth: number): Promise<void> => {
+        if (depth > 3 || out.length >= 400) return;
+        const { entries } = await listPathInfo(path).catch(() => ({ entries: [] as PathEntry[], truncated: false }));
+        for (const row of entries) {
+            if (out.length >= 400) return;
+            if (row.kind === "folder") { await walk(row.path, depth + 1); continue; }
+            out.push({ key: row.path, name: row.name, kind: (row.kind === "other" ? "file" : row.kind) as ShelfKind, size: row.size ?? 0, modified: row.modified ?? 0, path: row.path, url: row.url });
+        }
+    };
+    await walk(root, 0);
+    return out;
+}
+
+// 子文件夹按需展开：点一下才读目录内容，避免一次递归扫全盘。function DirNode({ name, path, handle, osPath, depth, keyword, filter, sort, mode, onStart, onStartFolder }: { name: string; path: string; handle?: FileSystemDirectoryHandle; osPath?: string; depth: number; keyword: string; filter: ShelfKind | "all"; sort: (typeof SORTS)[number]["value"]; mode: "grid" | "list"; onStart: StartDrag; onStartFolder: StartFolderDrag }) {
     const [open, setOpen] = useState(false);
     const [kids, setKids] = useState<{ folders: ShelfSubfolder[]; files: ShelfEntry[] }>();
     const [busy, setBusy] = useState(false);
@@ -161,11 +176,20 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
     const [pathDraft, setPathDraft] = useState<string | null>(null);
     const [pathBusy, setPathBusy] = useState(false);
     const [pathError, setPathError] = useState("");
+    const [notice, setNotice] = useState("");
+    const [dropId, setDropId] = useState("");
     const input = useRef<HTMLInputElement>(null);
     const slotsRef = useRef<Slot[]>([]);
     const { start, startFolder } = useShelfDrag();
 
     useEffect(() => { slotsRef.current = slots; }, [slots]);
+
+    // 落点提示 4 秒后自动消失，避免一直占着置物架顶部。
+    useEffect(() => {
+        if (!notice) return;
+        const timer = window.setTimeout(() => setNotice(""), 4000);
+        return () => window.clearTimeout(timer);
+    }, [notice]);
 
     const persist = useCallback((next: Slot[]) => writeFolders(ctx.storage, next.filter((slot) => slot.folder.engine !== "session").map((slot) => slot.folder)), [ctx]);
 
@@ -176,8 +200,8 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
             if (!folder.path) { patch(folder.id, { status: "missing", entries: [], folders: [] }); return; }
             patch(folder.id, { status: "loading", message: undefined });
             try {
-                const rows = await listPath(folder.path);
-                patch(folder.id, { status: "ready", entries: pathFiles(rows), folders: pathFolders(rows) });
+                const { entries, truncated } = await listPathInfo(folder.path);
+                patch(folder.id, { status: "ready", entries: pathFiles(entries), folders: pathFolders(entries), truncated });
             } catch (error) {
                 patch(folder.id, { status: "error", entries: [], folders: [], message: error instanceof Error ? error.message : String(error) });
             }
@@ -189,8 +213,8 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
             const handle = await loadHandle(folder.id);
             if (!handle) { patch(folder.id, { status: "missing", entries: [], folders: [] }); return; }
             if (!await permission(handle, request)) { patch(folder.id, { status: "auth", entries: [], folders: [] }); return; }
-            const { folders, files } = await listChildren(handle);
-            patch(folder.id, { status: "ready", entries: files, folders });
+            const { folders, files, truncated } = await listChildren(handle);
+            patch(folder.id, { status: "ready", entries: files, folders, truncated });
         } catch (error) {
             patch(folder.id, { status: "error", entries: [], folders: [], message: error instanceof Error ? error.message : String(error) });
         }
@@ -305,9 +329,13 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
                 }
                 const files = detail.files ?? [];
                 if (!files.length) return;
-                const folderId = detail.folderId ?? slotsRef.current[0]?.folder.id;
+                const folderId = detail.folderId ?? "";
                 const folder = slotsRef.current.find((slot) => slot.folder.id === folderId);
-                if (!folder) return;
+                if (!folder) {
+                    // 没有落在具体分区上时不猜目标，让用户重新拖到分区里。
+                    setNotice("拖到某个分区上才会写入：请在分区标题或文件区域松手");
+                    return;
+                }
                 // 路径分区直接写本机目录，不申请任何授权。
                 if (folder.folder.engine === "path" && folder.folder.path) {
                     const result = await writePathFiles(folder.folder.path, files);
@@ -350,8 +378,8 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
     const files = slots.reduce((total, slot) => total + slot.entries.length, 0);
 
     const showAll = async (slot: Slot) => {
-        if (slot.folder.engine === "path") return;
         if (slot.all) { patch(slot.folder.id, { all: undefined }); return; }
+        if (slot.folder.engine === "path" && slot.folder.path) { patch(slot.folder.id, { all: await listPathTree(slot.folder.path) }); return; }
         const handle = await loadHandle(slot.folder.id);
         if (!handle) return;
         patch(slot.folder.id, { all: await listTree(handle) });
@@ -373,6 +401,7 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
             <Button size="sm" variant="ghost" onClick={() => setPathDraft(null)}>取消</Button>
         </div> : null}
         {pathError ? <p className="wd-folder-error">{pathError}</p> : null}
+        {notice ? <p className="wd-folder-error">{notice}</p> : null}
         <div className="wd-bar">
             <Input className="wd-search" value={search} placeholder="搜索文件" onChange={(event) => setSearch(event.currentTarget.value)} />
             <Select value={filter} onValueChange={(value) => setFilter(value as ShelfKind | "all")}>
@@ -386,14 +415,17 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
         </div>
         <div className="wd-scroll">
             {!slots.length && <p className="wd-empty">{loading ? "正在读取置物架…" : "还没有文件夹。添加后可以同时看到多个文件夹的内容，文件直接拖进画布。"}</p>}
-            {visible.map((slot) => { const { folder, status, entries, folders, message, all } = slot; return <section className="wd-folder" key={folder.id} data-shelf-folder={folder.id}>
+            {visible.map((slot) => { const { folder, status, entries, folders, message, all, truncated } = slot; return <section className="wd-folder" key={folder.id} data-shelf-folder={folder.id} data-drop={dropId === folder.id ? "true" : undefined}
+                onDragOver={(event) => { event.preventDefault(); if (dropId !== folder.id) setDropId(folder.id); }}
+                onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropId(""); }}
+                onDrop={() => setDropId("")}>
                 <div className="wd-folder-head" onPointerDown={(event) => startFolder(event, folder.name, () => loadHandle(folder.id), folder.path)}>
                     <Button size="icon-xs" variant="ghost" onClick={() => void collapse(folder.id)} title={folder.collapsed ? "展开" : "收起"}>{folder.collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</Button>
                     <span className="wd-name" title={folder.name}>{folder.name}</span>
-                    <span className="wd-dim">{folder.engine === "session" ? "临时" : status === "ready" ? `${entries.length} 个` : ""}</span>
+                    <span className="wd-dim">{folder.engine === "session" ? "临时" : status === "ready" ? `${entries.length}${truncated ? "+" : ""} 个` : ""}</span>
                     <span className="wd-actions">
                         {status === "auth" && <Button size="icon-xs" variant="ghost" title="重新授权" onClick={() => void load(folder, true)}><ShieldAlert size={14} /></Button>}
-                        <Button size="icon-xs" variant="ghost" title={all ? "只看当前层" : "显示全部文件（含子文件夹）"} onClick={() => void showAll(slot)}><FolderTree size={13} /></Button>
+                        <Button size="icon-xs" variant="ghost" disabled={folder.engine === "session"} title={all ? "只看当前层" : "显示全部文件（含子文件夹）"} onClick={() => void showAll(slot)}><FolderTree size={13} /></Button>
                         <Button size="icon-xs" variant="ghost" title="刷新" onClick={() => void load(folder)}><RefreshCw size={13} /></Button>
                         <Button size="icon-xs" variant="ghost" title="移除" onClick={() => void remove(folder.id)}><Trash2 size={13} /></Button>
                     </span>
@@ -407,7 +439,7 @@ export function ShelfTab({ ctx }: { ctx: PluginContext }) {
                 {!folder.collapsed && status === "ready" && !!entries.length && <FileList entries={entries} mode={mode} onStart={start} />}
             </section>; })}
         </div>
-        {!!slots.length && <div className="wd-dim">共 {files} 个文件 · 双击预览 · 任意文件都能拖到画布或文件夹卡片 · 文件夹可直接拖进来</div>}
+        {!!slots.length && <div className="wd-dim">共 {files}{visible.some((slot) => slot.truncated) ? "+" : ""} 个文件 · 双击预览 · 任意文件都能拖到画布或文件夹卡片 · 文件夹可直接拖进来</div>}
         <input ref={input} type="file" multiple hidden onChange={pickFallback} />
     </div>;
 }

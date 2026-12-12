@@ -79,7 +79,11 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
             const types = event.dataTransfer ? [...event.dataTransfer.types] : [];
             if (!types.includes("Files")) return;
             event.preventDefault();
-            if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+            if (!event.dataTransfer) return;
+            const folder = folderTargetOf(targetOf(event)?.closest("[data-workdesk-folder]") ?? null);
+            // 读写不了的卡片在拖动阶段就给出禁止光标，不用等松手才报错。
+            const blocked = !!folder && !folder.path && folder.mode !== "readwrite";
+            event.dataTransfer.dropEffect = blocked ? "none" : "copy";
         };
 
         const onDrop = (event: DragEvent) => {
@@ -117,7 +121,9 @@ export function FileIntakeOverlay({ ctx, view }: { ctx: PluginContext; view: Can
                 }
                 if (files.length === 0 && dirs.length === 0) files.push(...dropped);
                 if (shelfElement) {
-                    window.dispatchEvent(new CustomEvent(SHELF_DROP_EVENT, { detail: { files, dirs, folderId: shelfElement.getAttribute("data-shelf-folder") } }));
+                    // 分区 id 写在分区 <section> 上，容器只有 data-workdesk-shelf；松手位置取不到分区就不猜目标。
+                    const folderId = target?.closest("[data-shelf-folder]")?.getAttribute("data-shelf-folder") ?? null;
+                    window.dispatchEvent(new CustomEvent(SHELF_DROP_EVENT, { detail: { files, dirs, folderId } }));
                     return;
                 }
                 if (folderElement) {

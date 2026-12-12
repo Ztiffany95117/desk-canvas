@@ -14,7 +14,7 @@ export type PathEntry = {
 type FolderBridge = {
     pick(): Promise<{ path: string; name: string } | null>;
     pathOf?(file: File): string;
-    list(path: string): Promise<PathEntry[]>;
+    list(path: string): Promise<PathEntry[] | { entries: PathEntry[]; truncated?: boolean }>;
     read(path: string): Promise<{ name: string; mimeType: string; bytes: Uint8Array } | null>;
     write(path: string, files: { name: string; data: Uint8Array }[]): Promise<{ written?: WrittenFile[]; names?: string[]; failed?: WriteFailure[] }>;
     copy(source: string, parent: string, name: string): Promise<{ name: string }>;
@@ -42,8 +42,15 @@ export function pathOfFile(file: File | null): string {
     }
 }
 
+/** 列本机目录：新版桌面端会回 truncated，旧版只回数组。 */
+export async function listPathInfo(path: string): Promise<{ entries: PathEntry[]; truncated: boolean }> {
+    const raw = await folderBridge()?.list(path);
+    if (Array.isArray(raw)) return { entries: raw, truncated: false };
+    return { entries: raw?.entries ?? [], truncated: !!raw?.truncated };
+}
+
 export async function listPath(path: string): Promise<PathEntry[]> {
-    return (await folderBridge()?.list(path)) ?? [];
+    return (await listPathInfo(path)).entries;
 }
 
 export async function readPathFile(path: string): Promise<File | null> {

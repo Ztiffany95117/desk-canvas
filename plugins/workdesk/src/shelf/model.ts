@@ -26,7 +26,8 @@ export type ShelfEntry = {
 export type FolderStatus = "loading" | "ready" | "auth" | "missing" | "error";
 
 const FOLDERS_KEY = "shelf/folders";
-const MAX_ENTRIES = 800;
+/** 单个目录一次最多列 800 项；超过时列表会标记 truncated，界面上要说明没有列全。 */
+export const MAX_ENTRIES = 800;
 
 // 目录句柄只能放 IndexedDB，插件 storage 只存文件夹清单。
 const DB_NAME = "workdesk-handles";
@@ -180,14 +181,15 @@ export async function listDirectory(handle: FileSystemDirectoryHandle): Promise<
 export type ShelfSubfolder = { name: string; path: string; handle?: FileSystemDirectoryHandle; osPath?: string };
 
 // 列一层：子文件夹 + 文件，供置物架按层展开、文件夹面板导航。
-export async function listChildren(handle: FileSystemDirectoryHandle, limit = MAX_ENTRIES): Promise<{ folders: ShelfSubfolder[]; files: ShelfEntry[] }> {
+export async function listChildren(handle: FileSystemDirectoryHandle, limit = MAX_ENTRIES): Promise<{ folders: ShelfSubfolder[]; files: ShelfEntry[]; truncated: boolean }> {
     const folders: ShelfSubfolder[] = [];
     const handles: FileSystemFileHandle[] = [];
+    let truncated = false;
     for await (const entry of (handle as DirectoryHandle).values()) {
         if (entry.name.startsWith(".")) continue;
         if (entry.kind === "directory") folders.push({ name: entry.name, path: entry.name, handle: entry as FileSystemDirectoryHandle });
         else handles.push(entry as FileSystemFileHandle);
-        if (folders.length + handles.length >= limit) break;
+        if (folders.length + handles.length >= limit) { truncated = true; break; }
     }
     folders.sort((a, b) => a.name.localeCompare(b.name, "zh"));
     const files = await Promise.all(handles.map(async (fileHandle): Promise<ShelfEntry | null> => {
@@ -198,7 +200,7 @@ export async function listChildren(handle: FileSystemDirectoryHandle, limit = MA
             return null;
         }
     }));
-    return { folders, files: files.filter((entry): entry is ShelfEntry => entry !== null).sort((a, b) => a.name.localeCompare(b.name, "zh")) };
+    return { folders, files: files.filter((entry): entry is ShelfEntry => entry !== null).sort((a, b) => a.name.localeCompare(b.name, "zh")), truncated };
 }
 
 // 递归列全部文件（带相对路径），供「显示全部文件」；深度与总量都有上限，避免大目录卡死。

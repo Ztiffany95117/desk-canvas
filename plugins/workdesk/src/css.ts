@@ -100,6 +100,8 @@ export const workdeskCss = `
 .wd-folder-thumb-tile, .wd-folder-thumb-more { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 3px; color: var(--muted-foreground); font-size: 9px; line-height: 1.2; text-align: center; overflow: hidden; border: 0; cursor: pointer; }
 .wd-folder-thumb-tile span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .wd-folder-thumb-more { font-size: 11px; font-weight: 600; }
+.wd-folder[data-drop="true"] { outline: 2px dashed var(--accent); outline-offset: -2px; }
+
 .wd-folder-foot { display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: space-between; color: var(--muted-foreground); font-size: 11px; }
 .wd-folder-error { color: #ef4444; }
 .wd-folder-tip { display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; flex: 1 1 auto; padding: 10px; color: var(--muted-foreground); font-size: 12px; text-align: center; }

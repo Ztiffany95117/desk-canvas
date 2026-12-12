@@ -236,9 +236,9 @@ function folderUrl(target) {
 async function listFolder(value) {
     const dir = folderPath(value);
     const entries = await readdir(dir, { withFileTypes: true });
+    const visible = entries.filter((entry) => !entry.name.startsWith("."));
     const rows = [];
-    for (const entry of entries.slice(0, 500)) {
-        if (entry.name.startsWith(".")) continue;
+    for (const entry of visible.slice(0, 800)) {
         const full = join(dir, entry.name);
         try {
             const info = await stat(full);
@@ -255,7 +255,7 @@ async function listFolder(value) {
             // 单个条目读取失败时跳过。
         }
     }
-    return rows;
+    return { entries: rows, truncated: visible.length > 800 };
 }
 
 async function readFolderFile(value) {
