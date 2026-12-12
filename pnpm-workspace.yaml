@@ -16,4 +16,3 @@ minimumReleaseAgeExclude:
   - '@ai-sdk/openai@4.0.104'
   - '@ai-sdk/provider-utils@5.0.70'
   - ai@7.0.155
-  - '@mlightcad/cad-simple-viewer@1.8.7'

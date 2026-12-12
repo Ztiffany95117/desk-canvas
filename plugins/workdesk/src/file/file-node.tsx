@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import type { CanvasNodeContext, CanvasNodeDefinition, CanvasNodeContentProps } from "@infinite-canvas/plugin-sdk";
 import { File, FileArchive, FileAudio, FileImage, FileText, FileVideo } from "lucide-react";
-import { openStoredFileOrPreview } from "../cad/open";
 import { FILE_NODE } from "../folder/model";
-import { fileMeta, formatSizeOf } from "./model";
+import { fileMeta, formatSizeOf, openStoredFile } from "./model";
 
 function IconOf({ mimeType }: { mimeType: string | undefined }) {
     if (mimeType?.startsWith("image/")) return <FileImage size={26} />;
@@ -22,7 +21,7 @@ function FileCard({ ctx }: { ctx: CanvasNodeContext }) {
         <div
             className="wd-file-card"
             onDoubleClick={() => {
-                void openStoredFileOrPreview(ctx.plugin, meta).then((ok) => { if (!ok) setMissing(true); });
+                void openStoredFile(ctx.plugin, meta).then((ok) => { if (!ok) setMissing(true); });
             }}
         >
             <span className="wd-file-icon"><IconOf mimeType={meta?.mimeType} /></span>
@@ -36,13 +35,13 @@ export const fileNode: CanvasNodeDefinition = {
     type: FILE_NODE,
     title: "文件",
     icon: <File size={16} />,
-    description: "拖进画布的任意文件；双击打开，CAD 图纸在画布内预览",
+    description: "拖进画布的任意文件；双击用系统默认程序打开",
     defaultSize: { width: 260, height: 116 },
     showInCreateMenu: false,
     hasSourceHandle: false,
     Content: ({ ctx }: CanvasNodeContentProps) => <FileCard ctx={ctx} />,
     onDoubleClick: (ctx: CanvasNodeContext) => {
-        void openStoredFileOrPreview(ctx.plugin, fileMeta(ctx.node.metadata));
+        void openStoredFile(ctx.plugin, fileMeta(ctx.node.metadata));
         return true;
     },
 };

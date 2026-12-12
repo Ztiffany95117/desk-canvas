@@ -1,7 +1,6 @@
 import { packager } from "@electron/packager";
 import { execFileSync } from "node:child_process";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,13 +15,10 @@ const runPnpm = (args) => execFileSync(pnpmAsScript ? process.execPath : pnpmScr
     pnpmAsScript ? [pnpmScript, ...args] : args,
     { cwd: fileURLToPath(new URL("../../", import.meta.url)), stdio: "inherit", shell: !pnpmAsScript && process.platform === "win32" });
 try {
-    execFileSync(process.execPath, [fileURLToPath(new URL("build-cad.mjs", import.meta.url))], { stdio: "inherit" });
     await cp(new URL("main.mjs", import.meta.url), join(temporary, "main.mjs"));
-    for (const file of ["clipboard.js", "calc.js", "capture.html", "capture.css", "capture.js", "capture-preload.cjs", "island.html", "island.css", "island.js", "island-preload.cjs", "settings.html", "settings.css", "settings.js", "settings-preload.cjs", "workbench-preload.cjs", "cad-service.mjs"]) {
+    for (const file of ["clipboard.js", "calc.js", "capture.html", "capture.css", "capture.js", "capture-preload.cjs", "island.html", "island.css", "island.js", "island-preload.cjs", "settings.html", "settings.css", "settings.js", "settings-preload.cjs", "workbench-preload.cjs"]) {
         await cp(new URL(file, import.meta.url), join(temporary, file));
     }
-    const cadBin = fileURLToPath(new URL("cad/bin", import.meta.url));
-    if (existsSync(cadBin)) await cp(cadBin, join(temporary, "cad"), { recursive: true });
     await writeFile(join(temporary, "package.json"), JSON.stringify({ name: "infinite-canvas", productName: pkg.productName, version: pkg.version, type: "module", main: "main.mjs" }));
     await packager({
         dir: temporary, out: fileURLToPath(new URL("dist/", import.meta.url)), name: "InfiniteCanvas",

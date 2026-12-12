@@ -10,7 +10,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { createClipboardHistory } from "./clipboard.js";
-import { createCadService } from "./cad-service.mjs";
 import { evaluate, formatResult } from "./calc.js";
 
 const asset = (name) => fileURLToPath(new URL(name, import.meta.url));
@@ -844,7 +843,6 @@ function stopFeed() {
 }
 
 function registerIpc() {
-    const cad = createCadService();
     ipcMain.handle("settings:get", () => ({
         widgets: state.widgets,
         city: state.city,
@@ -892,14 +890,6 @@ function registerIpc() {
     ipcMain.handle("folder:copy", (event, source, parent, name) => {
         if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
         return copyFolderIntoFolder(source, parent, name);
-    });
-    ipcMain.handle("cad:preview", (event, input) => {
-        if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
-        return cad.preview(input);
-    });
-    ipcMain.handle("cad:open-external", (event, value) => {
-        if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
-        return cad.openExternal(value);
     });
     ipcMain.on("island:expand", () => { expandFromIsland(); });
     ipcMain.on("island:resize", (_event, width) => { if (!islandPanel && Number.isFinite(width)) placeIsland(width); });
