@@ -4,8 +4,6 @@ import { AnnotationOverlay } from "./annotations/overlay";
 import { annotationWidget } from "./annotations/widget";
 import { clipboardWidget } from "./clipboard/widget";
 import { workdeskCss } from "./css";
-import { archiveMenu } from "./folder/archive";
-import { archiveDialogOverlay } from "./folder/archive-dialog";
 import { folderNode } from "./folder/folder-node";
 import { folderMenu } from "./folder/menu";
 import { fileNode } from "./file/file-node";
@@ -29,8 +27,6 @@ export default definePlugin({
         contribute(nodes, { id: fileNode.type, value: fileNode }),
         contribute(nodes, { id: folderNode.type, value: folderNode }),
         contribute(menus, { id: folderMenu.id, value: folderMenu }),
-        contribute(menus, { id: archiveMenu.id, value: archiveMenu }),
-        contribute(canvasOverlays, { id: "workdesk:archive-dialog", value: archiveDialogOverlay }),
         contribute(pages, { id: "workdesk:home", value: { id: "workdesk:home", title: "工作台", icon: pageIcon, navigation: true, Content: WorkdeskPage } }),
         contribute(settings, { id: overview.id, value: overview }),
     ],

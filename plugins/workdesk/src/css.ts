@@ -114,13 +114,6 @@ export const workdeskCss = `
 .wd-file-icon { color: var(--muted-foreground); display: flex; }
 .wd-file-name { font-size: 13px; font-weight: 600; color: var(--foreground); white-space: normal; overflow-wrap: anywhere; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; }
 .wd-file-meta { font-size: 11px; color: var(--muted-foreground); }
-.wd-archive { display: flex; flex-direction: column; gap: 8px; padding: 6px 8px 8px; min-width: 220px; }
-.wd-archive-hint { margin: 0; font-size: 11px; color: var(--muted-foreground); }
-.wd-archive-list { display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow-y: auto; }
-.wd-archive-row { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 8px; border: none; border-radius: 6px; background: transparent; color: var(--foreground); text-align: left; cursor: pointer; font-size: 12px; }
-.wd-archive-row:hover { background: var(--accent); }
-.wd-archive-row:disabled { opacity: 0.5; cursor: default; }
-.wd-archive-note { margin: 0; font-size: 11px; color: var(--muted-foreground); }
 .wd-spin { animation: wd-spin 900ms linear infinite; }
 @keyframes wd-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 .wd-dir { margin: 2px 0 2px 6px; }
@@ -142,16 +135,6 @@ export const workdeskCss = `
 .wd-tile-icon { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 4 / 3; border-radius: 6px; background: var(--muted); color: var(--muted-foreground); }
 .wd-tile-name { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .wd-tile-size { font-size: 10px; color: var(--muted-foreground); }
-.wd-modal-host { position: fixed; inset: 0; z-index: 9999; pointer-events: none; }
-.wd-modal-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); pointer-events: auto; }
-.wd-modal { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 420px; max-width: 92vw; display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--popover); color: var(--foreground); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45); }
-.wd-modal-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; }
-.wd-modal-note { margin: 0; font-size: 11px; line-height: 1.5; color: var(--muted-foreground); }
-.wd-modal-list { display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow: auto; }
-.wd-modal-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--foreground); cursor: pointer; font-size: 12px; text-align: left; }
-.wd-modal-row:hover { background: var(--accent); border-color: var(--border); }
-.wd-modal-row:disabled { opacity: 0.55; cursor: default; }
-.wd-modal-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wd-error { color: #f87171; }
 .wd-inline-icon { display: inline-block; width: 12px; height: 12px; vertical-align: -2px; margin-right: 3px; }
 .wd-link { border: 0; background: transparent; color: var(--muted-foreground); cursor: pointer; font-size: 11px; padding: 2px 4px; border-radius: 4px; }
