@@ -120,9 +120,9 @@ function FolderStatus({ state, onAuthorize, onRebind, onRetry }: { state: { stat
     return null;
 }
 
-// 桌面版新建的「链接文件夹」先显示路径输入框：粘贴本机路径即可读取，不需要目录授权。
-function PathEntry({ ctx }: { ctx: CanvasNodeContext }) {
-    const [value, setValue] = useState("");
+// 桌面版新建的「链接文件夹」先显示路径输入框：粘贴本机路径即可读取，不需要目录授权；路径失效时也用它就地换路径。
+function PathEntry({ ctx, initial = "", onCancel }: { ctx: CanvasNodeContext; initial?: string; onCancel?: () => void }) {
+    const [value, setValue] = useState(initial);
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
 
@@ -134,8 +134,9 @@ function PathEntry({ ctx }: { ctx: CanvasNodeContext }) {
         try {
             await listPath(path);
             const name = path.split(/[\\/]/).filter(Boolean).pop() || path;
-            ctx.updateMetadata({ path, name, folderId: "", mode: "read" });
+            ctx.updateMetadata({ path, name, folderId: "", mode: "read", lastError: undefined });
             ctx.updateNode({ title: name });
+            onCancel?.();
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : String(cause));
         } finally {
@@ -150,6 +151,7 @@ function PathEntry({ ctx }: { ctx: CanvasNodeContext }) {
                 if (event.key === "Enter") { event.preventDefault(); void submit(); }
             }} />
             <button type="button" className="wd-btn" disabled={busy || !value.trim()} onClick={() => void submit()}>{busy ? "读取中…" : "打开"}</button>
+            {onCancel ? <button type="button" className="wd-btn" disabled={busy} onClick={onCancel}>取消</button> : null}
         </div>
         {error ? <p className="wd-folder-error">{error}</p> : null}
     </div>;
@@ -177,6 +179,8 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     const [navigating, setNavigating] = useState(false);
     const [back, setBack] = useState(false);
     const [page, setPage] = useState(0);
+    // 路径失效后就地换路径，不必删卡重建。
+    const [editPath, setEditPath] = useState(false);
     const noticeTimer = useRef<number | undefined>(undefined);
 
     const current = stack.length ? stack[stack.length - 1].handle : undefined;
@@ -360,7 +364,9 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     // 句柄失效后就地重选目录，保留卡片位置；同一目录复用已有 folderId。
     const rebind = async () => {
         if (meta?.path) {
-            ctx.updateMetadata({ lastError: "链接文件夹为只读，请删除卡片后重新添加" });
+            // 路径卡片失效（目录被移动/改名）时直接换路径，不必删卡重建。
+            ctx.updateMetadata({ lastError: undefined });
+            setEditPath(true);
             return;
         }
         const pick = directoryPicker();
@@ -473,17 +479,23 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         }
     };
 
-    const openFile = (name: string) => {
+    const openFile = (name: string): boolean => {
         if (meta?.path) {
             const entry = kids?.entries.find((item) => item.name === name);
             const url = entry?.path ? pathFileUrl(entry.path) : kidsUrls.current.get(name);
-            if (!url) return;
+            if (!url) {
+                ctx.updateMetadata({ lastError: `找不到文件：${name}（可能已被移动或删除）` });
+                return false;
+            }
             const win = window.open(url, "_blank");
             if (win) win.opener = null;
-            return;
+            return true;
         }
         const handle = current ?? root.current;
-        if (!handle) return;
+        if (!handle) {
+            ctx.updateMetadata({ lastError: `还没有读到文件夹内容，无法打开 ${name}` });
+            return false;
+        }
         void handle.getFileHandle(name).then(async (fileHandle) => {
             const file = await fileHandle.getFile();
             const url = URL.createObjectURL(file);
@@ -496,7 +508,8 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                 link.click();
             }
             window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-        }).catch(() => undefined);
+        }).catch(() => ctx.updateMetadata({ lastError: `打开失败：${name}（文件可能已被移动或删除）` }));
+        return true;
     };
 
     // 进入子文件夹：保留当前列表，等新列表到达后整体替换并由 key 触发滑动动画。
@@ -584,7 +597,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
             <button type="button" className="wd-icon-btn" title={open ? "收起文件夹" : "展开文件夹"} aria-label={open ? "收起文件夹" : "展开文件夹"} onClick={(event) => { event.stopPropagation(); toggleOpen(); }}>{open ? <Minimize2 size={13} /> : <Maximize2 size={13} />}</button>
             {open ? <button type="button" className="wd-icon-btn" title="切换网格/详情" aria-label="切换网格/详情" onClick={(event) => { event.stopPropagation(); toggleView(); }}>{view === "grid" ? <List size={13} /> : <LayoutGrid size={13} />}</button> : null}
         </div>
-        {meta?.path === "" ? <PathEntry ctx={ctx} /> : !open ? (preview.state.status !== "ready"
+        {meta?.path === "" || editPath ? <PathEntry ctx={ctx} initial={meta?.path} onCancel={meta?.path ? () => setEditPath(false) : undefined} /> : !open ? (preview.state.status !== "ready"
             ? <FolderStatus state={preview.state} onAuthorize={preview.authorize} onRebind={rebind} onRetry={preview.refresh} />
             : preview.state.count === 0
                 ? <p className="wd-empty">空文件夹 · 拖文件到这里</p>
@@ -637,6 +650,8 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         {busy || exporting || notice || error ? <div className="wd-folder-foot">
             <span>{busy ? "正在写入…" : exporting ? "正在导出…" : notice}</span>
             {error ? <span className="wd-folder-error">{error}</span> : null}
+            {error && meta?.path ? <button type="button" className="wd-link" onClick={() => setEditPath(true)}>更换路径</button> : null}
+            {error ? <button type="button" className="wd-link" onClick={() => ctx.updateMetadata({ lastError: undefined })}>关闭</button> : null}
         </div> : null}
     </div>;
 }
