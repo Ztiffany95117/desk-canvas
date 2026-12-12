@@ -1,6 +1,7 @@
 import { FolderInput } from "lucide-react";
 import type { PluginCanvas, PluginContext, PluginMenu } from "@infinite-canvas/plugin-sdk";
 import { loadHandle, permission, readFolders } from "../shelf/model";
+import { writePathFiles } from "../file/path-source";
 import { reportWrite, type WriteFailure, type WrittenFile } from "../file/receipt";
 import { registerFolder, rememberFolder, writeFiles, FILE_NODE } from "./model";
 
@@ -67,9 +68,12 @@ async function sourcesOf(ctx: PluginContext, node: NodeLike): Promise<Source[]> 
 
 export type ArchiveResult = { written: number; kept: number; skipped: number; failed: WriteFailure[]; target: string; error?: string };
 
-export async function archiveTo(ctx: PluginContext, canvas: PluginCanvas, nodeIds: readonly string[], handle: FileSystemDirectoryHandle): Promise<ArchiveResult> {
+/** 归档目标：浏览器目录句柄，或桌面版的本机路径。 */
+export type ArchiveTarget = { name: string; handle?: FileSystemDirectoryHandle; path?: string };
+
+export async function archiveTo(ctx: PluginContext, canvas: PluginCanvas, nodeIds: readonly string[], target: ArchiveTarget): Promise<ArchiveResult> {
     const nodes = canvas.getSnapshot().nodes.filter((node) => nodeIds.includes(node.id)) as unknown as NodeLike[];
-    const target = handle.name || "文件夹";
+    const label = target.name || "文件夹";
     const archived: string[] = [];
     const written: WrittenFile[] = [];
     const failed: WriteFailure[] = [];
@@ -83,7 +87,7 @@ export async function archiveTo(ctx: PluginContext, canvas: PluginCanvas, nodeId
         }
         const files = sources.map((source) => new File([source.blob], source.name, { type: source.blob.type || "application/octet-stream" }));
         try {
-            const result = await writeFiles(handle, files);
+            const result = target.path ? await writePathFiles(target.path, files) : await writeFiles(target.handle as FileSystemDirectoryHandle, files);
             written.push(...result.written);
             failed.push(...result.failed);
             // 整个节点的文件都写成，才把这个节点从画布删掉；否则它的素材会跟着失败的文件一起消失。
@@ -95,13 +99,13 @@ export async function archiveTo(ctx: PluginContext, canvas: PluginCanvas, nodeId
         }
     }
     if (written.length === 0 && failed.length === 0) {
-        return { written: 0, kept: 0, skipped, failed, target, error: "这些节点在本地已经没有素材了（可能被清理过），换一个节点试试" };
+        return { written: 0, kept: 0, skipped, failed, target: label, error: "这些节点在本地已经没有素材了（可能被清理过），换一个节点试试" };
     }
     if (archived.length > 0) {
         await canvas.transact([{ type: "delete_node", ids: archived }]).catch(() => undefined);
     }
-    reportWrite({ target, written, failed, note: kept > 0 ? `${kept} 个节点写入失败，已保留在画布上` : undefined });
-    return { written: written.length, kept, skipped, failed, target, error: failed[0]?.error };
+    reportWrite({ target: label, written, failed, note: kept > 0 ? `${kept} 个节点写入失败，已保留在画布上` : undefined });
+    return { written: written.length, kept, skipped, failed, target: label, error: failed[0]?.error };
 }
 
 /** 当前待归档的节点；由「移入文件夹…」菜单项打开，由对话框浮层消费。 */
@@ -130,7 +134,7 @@ export function subscribeArchive(listener: () => void) {
 
 export async function folderChoices(ctx: PluginContext) {
     const records = await readFolders(ctx.storage);
-    return records.map((record) => ({ id: record.id, name: record.name }));
+    return records.map((record) => ({ id: record.id, name: record.name, path: record.engine === "path" ? record.path : undefined }));
 }
 
 export async function resolveFolder(folderId: string, request: boolean) {
