@@ -20,6 +20,8 @@ export type ShelfEntry = {
     file?: File;
     path?: string;
     url?: string;
+    // 缩略图地址：列表只显示它，原图仍然走 url。
+    thumbUrl?: string;
     handle?: FileSystemFileHandle;
 };
 

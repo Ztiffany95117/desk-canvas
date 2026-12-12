@@ -10,6 +10,7 @@ import { SHELF_DROP_EVENT } from "../file/intake";
 import { reportWrite } from "../file/receipt";
 import { useShelfDrag } from "./drag";
 import { hasFolderBridge, listPath, listPathInfo, writePathFiles, type PathEntry } from "../file/path-source";
+import { thumbUrlFor } from "../file/thumb";
 
 type Slot = { folder: ShelfFolder; status: FolderStatus; entries: ShelfEntry[]; folders: ShelfSubfolder[]; message?: string; all?: ShelfEntry[]; truncated?: boolean };
 
@@ -50,11 +51,18 @@ function Thumbnail({ entry }: { entry: ShelfEntry }) {
     const [url, setUrl] = useState<string>();
     useEffect(() => {
         if (entry.kind !== "image") return;
-        if (entry.url) { setUrl(entry.url); return; }
+        const direct = entry.thumbUrl ?? entry.url;
+        if (direct) { setUrl(direct); return; }
         if (!entry.file) return;
-        const next = URL.createObjectURL(entry.file);
-        setUrl(next);
-        return () => URL.revokeObjectURL(next);
+        let alive = true;
+        let created: string | undefined;
+        void thumbUrlFor(entry.file).then((next) => {
+            if (!next) return;
+            if (!alive) { URL.revokeObjectURL(next); return; }
+            created = next;
+            setUrl(next);
+        });
+        return () => { alive = false; if (created) URL.revokeObjectURL(created); };
     }, [entry]);
     if (entry.kind === "image" && url) return <img className="wd-thumb" src={url} alt={entry.name} loading="lazy" draggable={false} />;
     return <span className="wd-thumb"><KindIcon entry={entry} /></span>;
@@ -111,6 +119,7 @@ function pathFiles(rows: readonly PathEntry[]): ShelfEntry[] {
         modified: row.modified ?? 0,
         path: row.path,
         url: row.url,
+        thumbUrl: row.thumbUrl,
     }));
 }
 
@@ -127,7 +136,7 @@ async function listPathTree(root: string): Promise<ShelfEntry[]> {
         for (const row of entries) {
             if (out.length >= 400) return;
             if (row.kind === "folder") { await walk(row.path, depth + 1); continue; }
-            out.push({ key: row.path, name: row.name, kind: (row.kind === "other" ? "file" : row.kind) as ShelfKind, size: row.size ?? 0, modified: row.modified ?? 0, path: row.path, url: row.url });
+            out.push({ key: row.path, name: row.name, kind: (row.kind === "other" ? "file" : row.kind) as ShelfKind, size: row.size ?? 0, modified: row.modified ?? 0, path: row.path, url: row.url, thumbUrl: row.thumbUrl });
         }
     };
     await walk(root, 0);

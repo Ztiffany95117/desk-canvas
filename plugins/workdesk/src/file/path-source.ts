@@ -9,6 +9,8 @@ export type PathEntry = {
     modified?: number;
     mimeType?: string;
     url?: string;
+    // 显示用的缩略图地址；原图走 url，只在打开与写出时读取。
+    thumbUrl?: string;
 };
 
 type FolderBridge = {
@@ -62,6 +64,11 @@ export async function readPathFile(path: string): Promise<File | null> {
 
 export function pathFileUrl(path: string): string {
     return `ic-folder://local/${encodeURIComponent(path)}`;
+}
+
+/** 缩略图地址；桌面端按 320 px 生成，卡片与置物架用它代替原图。 */
+export function pathThumbUrl(path: string): string {
+    return `ic-folder://local/${encodeURIComponent(path)}?thumb=1`;
 }
 
 /** 把文件写进本机目录（重名自动加序号）；部分失败不抛错，交给回执逐条展示。 */

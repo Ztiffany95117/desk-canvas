@@ -229,8 +229,23 @@ function fileKind(name) {
     return "other";
 }
 
-function folderUrl(target) {
-    return `ic-folder://local/${encodeURIComponent(target)}`;
+function folderUrl(target, thumb = false) {
+    return `ic-folder://local/${encodeURIComponent(target)}${thumb ? "?thumb=1" : ""}`;
+}
+
+// 卡片与置物架只显示缩略图：原图动辄 6 MP / 几 MB，直接在 100 px 格子里解码会把渲染进程拖卡。
+const thumbCache = new Map();
+async function folderThumb(target) {
+    const info = await stat(target);
+    const key = `${target}|${info.mtimeMs}|${info.size}`;
+    const hit = thumbCache.get(key);
+    if (hit) return hit;
+    const image = await nativeImage.createThumbnailFromPath(target, { width: 320, height: 320 });
+    if (image.isEmpty()) return null;
+    const data = image.toJPEG(82);
+    if (thumbCache.size >= 400) thumbCache.delete(thumbCache.keys().next().value);
+    thumbCache.set(key, data);
+    return data;
 }
 
 async function listFolder(value) {
@@ -249,6 +264,7 @@ async function listFolder(value) {
                     name: entry.name, kind: fileKind(entry.name), path: full, size: info.size, modified: info.mtimeMs,
                     mimeType: MIME_BY_EXT[extname(entry.name).toLowerCase()] ?? "application/octet-stream",
                     url: folderUrl(full),
+                    thumbUrl: fileKind(entry.name) === "image" ? folderUrl(full, true) : undefined,
                 });
             }
         } catch {
@@ -970,7 +986,12 @@ void app.whenReady().then(async () => {
     if (!primary) return;
     protocol.handle("ic-folder", async (request) => {
         try {
-            const target = decodeURIComponent(new URL(request.url).pathname.replace(/^\//, ""));
+            const url = new URL(request.url);
+            const target = decodeURIComponent(url.pathname.replace(/^\//, ""));
+            if (url.searchParams.get("thumb") === "1") {
+                const thumb = await folderThumb(target).catch(() => null);
+                if (thumb) return new Response(thumb, { headers: { "content-type": "image/jpeg", "cache-control": "no-store" } });
+            }
             const info = await stat(target);
             if (!info.isFile()) return new Response("Not found", { status: 404 });
             return net.fetch(pathToFileURL(target).toString());

@@ -4,6 +4,7 @@ import type { CanvasNodeContext, CanvasNodeDefinition } from "@infinite-canvas/p
 import { directoryPicker, formatSize, kindOf, listChildren, listPreview, permission, type ShelfKind } from "../shelf/model";
 import { copyPathFolderInto, hasFolderBridge, listPath, pathFileUrl, pickFolderPath, writePathFiles } from "../file/path-source";
 import { reportWrite } from "../file/receipt";
+import { thumbUrlFor } from "../file/thumb";
 import { useShelfDrag } from "../shelf/drag";
 import { FOLDER_NODE, FOLDER_SIZE, copyFolderInto, findFolderId, folderMeta, registerFolder, rememberFolder, resolveHandle, writeFiles, type FolderMeta } from "./model";
 
@@ -38,7 +39,7 @@ function usePreview(meta: FolderMeta) {
                     key: entry.path ?? entry.name,
                     name: entry.name,
                     kind: entry.kind === "folder" ? "folder" : entry.kind === "other" ? "file" : entry.kind,
-                    url: entry.url,
+                    url: entry.thumbUrl ?? entry.url,
                     path: entry.path,
                 }));
                 revoke();
@@ -66,11 +67,11 @@ function usePreview(meta: FolderMeta) {
             const preview = await listPreview(resolved.handle);
             if (token !== generation.current) return;
             const next: string[] = [];
-            const items = preview.items.map((entry): PreviewItem => {
-                const url = entry.file ? URL.createObjectURL(entry.file) : undefined;
+            const items = await Promise.all(preview.items.map(async (entry): Promise<PreviewItem> => {
+                const url = entry.file ? await thumbUrlFor(entry.file) : undefined;
                 if (url) next.push(url);
                 return { key: entry.name, name: entry.name, kind: entry.kind, url };
-            });
+            }));
             revoke();
             urls.current = next;
             setState({ status: "ready", count: preview.count, items });
@@ -291,7 +292,10 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                     const rows = await listPath(dir);
                     if (!alive || token !== kidsToken.current) return;
                     const urls = new Map<string, string>();
-                    for (const entry of rows) if (entry.url) urls.set(entry.name, entry.url);
+                    for (const entry of rows) {
+                        const url = entry.thumbUrl ?? entry.url;
+                        if (url) urls.set(entry.name, url);
+                    }
                     revokeKids();
                     kidsUrls.current = urls;
                     setKids({
@@ -332,7 +336,8 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
                 const urls = new Map<string, string>();
                 for (const file of children.files) {
                     if (file.kind !== "image" || !file.file || urls.size >= 24) continue;
-                    urls.set(file.name, URL.createObjectURL(file.file));
+                    const url = await thumbUrlFor(file.file);
+                    if (url) urls.set(file.name, url);
                 }
                 revokeKids();
                 kidsUrls.current = urls;
