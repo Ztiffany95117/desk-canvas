@@ -1,6 +1,7 @@
 import { contribute, definePlugin } from "@infinite-canvas/plugin-sdk";
 import { canvasOverlays, canvasWidgets, menus, nodes, pages, projectData, settings } from "@infinite-canvas/plugin-sdk/builtin";
 import { AnnotationOverlay } from "./annotations/overlay";
+import { cadPreviewOverlay } from "./cad/preview";
 import { workdeskCss } from "./css";
 import { archiveMenu } from "./folder/archive";
 import { archiveDialogOverlay } from "./folder/archive-dialog";
@@ -23,6 +24,7 @@ export default definePlugin({
         contribute(canvasOverlays, { id: "workdesk:annotation-overlay", value: { Content: AnnotationOverlay } }),
         contribute(canvasOverlays, { id: "workdesk:file-intake", value: { Content: FileIntakeOverlay } }),
         contribute(canvasOverlays, { id: "workdesk:archive-dialog", value: archiveDialogOverlay }),
+        contribute(canvasOverlays, { id: "workdesk:cad-preview", value: cadPreviewOverlay }),
         contribute(canvasWidgets, { id: "workdesk:shelf-widget", value: shelfWidget }),
         contribute(canvasWidgets, { id: "workdesk:clipboard-widget", value: clipboardWidget }),
         contribute(canvasWidgets, { id: "workdesk:todo-widget", value: todoWidget }),

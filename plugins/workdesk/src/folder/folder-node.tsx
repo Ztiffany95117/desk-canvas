@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AudioLines, ChevronRight, File as FileIcon, FileText, Folder as FolderIcon, FolderOpen, FolderOutput, LayoutGrid, List, Maximize2, Minimize2, RotateCw, ShieldCheck, Upload, Video } from "lucide-react";
 import type { CanvasNodeContext, CanvasNodeDefinition } from "@infinite-canvas/plugin-sdk";
+import { cadBridge, isCadName, openCadPreview, openPathFileOrPreview } from "../cad/open";
 import { directoryPicker, formatSize, kindOf, listChildren, listPreview, permission, type ShelfKind } from "../shelf/model";
 import { copyPathFolderInto, hasFolderBridge, listPath, pathFileUrl, pickFolderPath, writePathFiles } from "../file/path-source";
 import { useShelfDrag } from "../shelf/drag";
@@ -481,6 +482,7 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
     const openFile = (name: string) => {
         if (meta?.path) {
             const entry = kids?.entries.find((item) => item.name === name);
+            if (entry?.path && openPathFileOrPreview(name, entry.path)) return;
             const url = entry?.path ? pathFileUrl(entry.path) : kidsUrls.current.get(name);
             if (!url) return;
             const win = window.open(url, "_blank");
@@ -491,6 +493,10 @@ function FolderContent({ ctx }: { ctx: CanvasNodeContext }) {
         if (!handle) return;
         void handle.getFileHandle(name).then(async (fileHandle) => {
             const file = await fileHandle.getFile();
+            if (isCadName(name) && cadBridge()) {
+                openCadPreview({ name, bytes: new Uint8Array(await file.arrayBuffer()) });
+                return;
+            }
             const url = URL.createObjectURL(file);
             const win = window.open(url, "_blank");
             if (win) win.opener = null;

@@ -5,6 +5,19 @@ import { basename, dirname, extname, join, relative, resolve, sep } from "node:p
 import { fileURLToPath } from "node:url";
 import * as radix from "radix-ui";
 
+// Windows 上杀毒软件可能短暂占用刚写入的分片，目录改名会返回 EPERM，稍等重试即可。
+async function renameWithRetry(from, to) {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            await rename(from, to);
+            return;
+        } catch (error) {
+            if (attempt >= 20 || (error.code !== "EPERM" && error.code !== "EBUSY")) throw error;
+            await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+    }
+}
+
 /**
  * 客户端使用原生 ESM 分片；随包的样式与资源及开发目录都只发布本次实际产物。
  */
@@ -71,7 +84,7 @@ export async function buildPlugin(metaUrl, overrides = {}) {
                         await mkdir(dirname(dest), { recursive: true });
                         await writeFile(dest, bytes);
                     }
-                    try { await rename(staging, join(target, generation)); }
+                    try { await renameWithRetry(staging, join(target, generation)); }
                     catch (error) { if (error.code !== "EEXIST" && error.code !== "ENOTEMPTY") throw error; }
                 } finally {
                     await rm(staging, { recursive: true, force: true });

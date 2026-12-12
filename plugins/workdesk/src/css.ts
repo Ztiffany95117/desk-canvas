@@ -150,6 +150,18 @@ export const workdeskCss = `
 .wd-modal-row:hover { background: var(--accent); border-color: var(--border); }
 .wd-modal-row:disabled { opacity: 0.55; cursor: default; }
 .wd-modal-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wd-cad-modal { width: min(1400px, 94vw); height: min(900px, 90vh); gap: 0; padding: 0; overflow: hidden; }
+.wd-cad-head { padding: 9px 12px; border-bottom: 1px solid var(--border); }
+.wd-cad-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.wd-cad-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.wd-cad-link { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-foreground); cursor: pointer; font-size: 11px; }
+.wd-cad-link:hover { background: var(--accent); color: var(--foreground); }
+.wd-cad-body { position: relative; flex: 1 1 auto; min-height: 0; background: var(--background); }
+.wd-cad-body .ml-cli-container { display: none !important; }
+.wd-cad-status { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; color: var(--muted-foreground); font-size: 12px; text-align: center; pointer-events: none; }
+.wd-cad-status .wd-cad-link { pointer-events: auto; }
+.wd-cad-status.wd-error { color: var(--foreground); }
+.wd-cad-note { padding: 8px 12px; border-top: 1px solid var(--border); }
 .wd-error { color: #f87171; }
 .wd-inline-icon { display: inline-block; width: 12px; height: 12px; vertical-align: -2px; margin-right: 3px; }
 .wd-link { border: 0; background: transparent; color: var(--muted-foreground); cursor: pointer; font-size: 11px; padding: 2px 4px; border-radius: 4px; }
