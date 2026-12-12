@@ -35,27 +35,26 @@ export function DesktopTitleBar() {
         if (!bridge) return;
         const keep = () => {
             window.clearTimeout(hideTimer.current);
+            hideTimer.current = undefined;
             setRevealed(true);
         };
         const schedule = () => {
-            window.clearTimeout(hideTimer.current);
-            hideTimer.current = window.setTimeout(() => setRevealed(false), HIDE_DELAY);
+            if (hideTimer.current) return;
+            hideTimer.current = window.setTimeout(() => {
+                hideTimer.current = undefined;
+                setRevealed(false);
+            }, HIDE_DELAY);
         };
         const onMove = (event: PointerEvent) => {
-            if (event.clientY <= REVEAL_BAND) {
-                keep();
-                return;
-            }
-            if (event.clientY > BAR_HEIGHT + 4) schedule();
+            // 贴着顶边、或者指针已经落在标题条上时保持显示，点按钮不会被收起打断。
+            if (event.clientY <= BAR_HEIGHT) keep();
+            else if (event.clientY > BAR_HEIGHT + 24) schedule();
         };
-        const onLeave = () => schedule();
         window.addEventListener("pointermove", onMove);
-        window.addEventListener("pointerout", onLeave);
-        window.addEventListener("blur", onLeave);
+        window.addEventListener("blur", schedule);
         return () => {
             window.removeEventListener("pointermove", onMove);
-            window.removeEventListener("pointerout", onLeave);
-            window.removeEventListener("blur", onLeave);
+            window.removeEventListener("blur", schedule);
             window.clearTimeout(hideTimer.current);
         };
     }, [bridge]);
@@ -70,18 +69,14 @@ export function DesktopTitleBar() {
         <div
             data-slot="desktop-title-bar"
             data-revealed={revealed ? "true" : undefined}
-            className={`pointer-events-none fixed inset-x-0 top-0 z-[120] flex select-none items-center justify-between bg-background/85 pl-3 pr-1 text-muted-foreground backdrop-blur-sm transition-opacity duration-150 ${revealed ? "pointer-events-auto opacity-100" : "opacity-0"}`}
-            style={{ height: BAR_HEIGHT }}
-            onPointerEnter={() => {
+            className={`fixed inset-x-0 top-0 z-[120] flex select-none items-center justify-between bg-background/85 pl-3 pr-1 text-muted-foreground backdrop-blur-sm transition-opacity duration-150 ${revealed ? "opacity-100" : "pointer-events-none opacity-0"}`}
+            style={{ height: BAR_HEIGHT, ...dragRegion }}
+            onPointerMove={() => {
                 window.clearTimeout(hideTimer.current);
-                setRevealed(true);
-            }}
-            onPointerLeave={() => {
-                window.clearTimeout(hideTimer.current);
-                hideTimer.current = window.setTimeout(() => setRevealed(false), HIDE_DELAY);
+                hideTimer.current = undefined;
             }}
         >
-            <div className="flex min-w-0 flex-1 items-center gap-2 text-[11px] tracking-wide" style={dragRegion} onDoubleClick={toggle}>
+            <div className="flex min-w-0 flex-1 items-center gap-2 text-[11px] tracking-wide" onDoubleClick={toggle}>
                 <span data-slot="desktop-title" className="truncate">{title}</span>
             </div>
             <div className="flex shrink-0 items-center" style={noDragRegion}>

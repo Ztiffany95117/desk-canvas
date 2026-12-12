@@ -82,7 +82,7 @@ function SlideIn({ from, children, className, style, mode, id }: {
         const frame = requestAnimationFrame(() => setReady(true));
         return () => cancelAnimationFrame(frame);
     }, []);
-    return <section data-widget-id={id} data-widget-mode={mode} className={className} style={{
+    return <section data-widget-id={id} data-widget-mode={mode} data-canvas-no-zoom="" className={className} style={{
         ...style,
         transform: ready ? "none" : from === "right" ? "translateX(24px)" : "translateY(16px)",
         opacity: ready ? 1 : 0,
@@ -101,7 +101,7 @@ const WidgetFrame = memo(function WidgetFrame({ id, title, icon, rect, theme, ct
     Content: PluginCanvasWidget["Content"];
     callbacks: WidgetCallbacks;
 }) {
-    return <section data-widget-id={id} data-widget-mode="float" className="group pointer-events-auto absolute flex flex-col overflow-hidden rounded-xl border shadow-2xl data-[snapped=true]:ring-1 data-[snapped=true]:ring-primary data-[drawer=true]:ring-1 data-[drawer=true]:ring-primary"
+    return <section data-widget-id={id} data-widget-mode="float" data-canvas-no-zoom="" className="group pointer-events-auto absolute flex flex-col overflow-hidden rounded-xl border shadow-2xl data-[snapped=true]:ring-1 data-[snapped=true]:ring-primary data-[drawer=true]:ring-1 data-[drawer=true]:ring-primary"
         style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
         <header className="flex cursor-move select-none items-center gap-2 border-b px-3 py-2 text-[12px] font-medium" style={{ borderColor: theme.toolbar.border }}
             onPointerDown={(event) => callbacks.onMove(id, rect, event)}
@@ -300,18 +300,21 @@ export const CanvasPluginWidgets = memo(function CanvasPluginWidgets({ session }
                     theme={theme} ctx={ctx} Content={item.Content} callbacks={callbacks} />;
             }
             if (presentation === "bottom") {
-                return <SlideIn key={entry.id} from="bottom" mode="bottom" id={entry.id}
-                    className="pointer-events-auto absolute bottom-[88px] left-1/2 max-h-[46vh] w-fit max-w-[min(720px,calc(100%-360px))] -translate-x-1/2 overflow-hidden rounded-xl border px-2.5 py-1.5 shadow-xl"
-                    style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
-                    <PluginBoundary pluginId={ctx.id} contributionId={`builtin:canvas-widgets/${entry.id}`} callbackName="Content" resetKey={`${ctx.id}:${entry.id}`}>
-                        <item.Content ctx={ctx} />
-                    </PluginBoundary>
-                </SlideIn>;
+                // 外层负责居中，内层只做滑入动画：SlideIn 用 inline transform，放在自身上会盖掉 -translate-x-1/2。
+                return <div key={entry.id} className="pointer-events-none absolute inset-x-0 bottom-[88px] flex justify-center px-3">
+                    <SlideIn from="bottom" mode="bottom" id={entry.id}
+                        className="pointer-events-auto max-h-[46vh] w-fit max-w-[min(720px,calc(100%-360px))] overflow-hidden rounded-xl border px-2.5 py-1.5 shadow-xl"
+                        style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
+                        <PluginBoundary pluginId={ctx.id} contributionId={`builtin:canvas-widgets/${entry.id}`} callbackName="Content" resetKey={`${ctx.id}:${entry.id}`}>
+                            <item.Content ctx={ctx} />
+                        </PluginBoundary>
+                    </SlideIn>
+                </div>;
             }
             return null;
         })}
         {/* 抽屉与图标列是同一块面板：展开时从右边长出内容，图标列留在最右侧，不再互相遮挡。 */}
-        <div data-widget-dock="true"
+        <div data-widget-dock="true" data-canvas-no-zoom=""
             className={`pointer-events-auto absolute right-3 top-16 flex overflow-hidden rounded-xl border shadow-2xl transition-[width] duration-200 ${drawer ? "bottom-20" : "h-fit"}`}
             style={{ width: drawer ? RAIL_WIDTH + DRAWER_WIDTH + 1 : RAIL_WIDTH + 2, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
             {drawer ? <div className="flex min-w-0 flex-1 flex-col" style={{ width: DRAWER_WIDTH }}>
@@ -320,7 +323,7 @@ export const CanvasPluginWidgets = memo(function CanvasPluginWidgets({ session }
                     <span className="flex-1" />
                     <button type="button" className="cursor-pointer rounded px-1 text-[14px] leading-none opacity-60 hover:opacity-100" title="收起到图标" onClick={() => patch(drawer.entry.id, { hidden: true })}>×</button>
                 </header>
-                <div className="thin-scrollbar min-h-0 flex-1 overflow-auto p-3">
+                <div className="thin-scrollbar flex min-h-0 flex-1 flex-col overflow-auto p-3">
                     <PluginBoundary pluginId={drawer.ctx.id} contributionId={`builtin:canvas-widgets/${drawer.entry.id}`} callbackName="Content" resetKey={`${drawer.ctx.id}:${drawer.entry.id}`}>
                         <drawer.item.Content ctx={drawer.ctx} />
                     </PluginBoundary>
