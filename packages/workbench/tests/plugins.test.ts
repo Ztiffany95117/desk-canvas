@@ -18,7 +18,7 @@ import { createMemoryCollection, createMemoryStorage, createMemoryWorkspaceConfi
 import { initializeWorkspaceConfig } from "../src/services/workspace-config/runtime";
 import { initializeStorage } from "../src/services/storage/runtime";
 import { initializeNetwork } from "../src/services/network/runtime";
-import { createBrowserPlugins } from "../src/services/plugins/browser";
+import { createBrowserPlugins } from "./helpers/browser-plugins";
 import { initializePlugins } from "../src/services/plugins/runtime";
 import { usePluginStore } from "../src/stores/use-plugin-store";
 import { pluginRegistry, workspaceBinding } from "../src/lib/plugins/registry";
@@ -28,7 +28,7 @@ import { renderToString } from "react-dom/server";
 initializeStorage(createMemoryStorage());
 const { CanvasSession } = await import("../src/lib/canvas/canvas-session");
 initializeWorkspaceConfig(createMemoryWorkspaceConfig());
-initializeNetwork({ kind: "browser", url: (url) => url });
+initializeNetwork({ url: (url) => url });
 const imagePreviews = createMemoryCollection();
 const createInstance = localforage.createInstance;
 localforage.createInstance = (options) => options?.storeName === "image_previews" ? imagePreviews as ReturnType<typeof createInstance> : createInstance.call(localforage, options);

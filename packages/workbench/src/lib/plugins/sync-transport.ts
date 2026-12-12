@@ -34,11 +34,11 @@ function connectionOperation(config: SyncConnectionConfig, scope: PluginScope) {
         if (path.some(blockedPath) || (probe ? !ancestor || !probeMethods.has(method) : !inside && !(ancestor && ["MKCOL", "PROPFIND"].includes(method)))) throw new PluginError("PLUGIN_INVALID");
         const target = base + "/" + path.map(encodeURIComponent).join("/");
         const mapped = network.url(target, "sync");
-        if (network.kind === "server" && mapped === target && typeof location !== "undefined" && url.origin === location.origin) throw new PluginError("PLUGIN_INVALID");
+        if (mapped === target && typeof location !== "undefined" && url.origin === location.origin) throw new PluginError("PLUGIN_INVALID");
         const signal = init.signal ? AbortSignal.any([scope.signal, init.signal]) : scope.signal;
         signal.throwIfAborted();
         const headers = new Headers(init.headers);
-        const response = await fetch(mapped, { method, headers, body: init.body, cache: init.cache, signal, redirect: "manual", credentials: network.kind === "server" && mapped !== target ? "same-origin" : "omit" });
+        const response = await fetch(mapped, { method, headers, body: init.body, cache: init.cache, signal, redirect: "manual", credentials: mapped !== target ? "same-origin" : "omit" });
         signal.throwIfAborted();
         // 跳转一律停止，避免认证信息被带到其他地址；单独提示用户改填跳转后的地址。
         if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400 && response.status !== 304)) {

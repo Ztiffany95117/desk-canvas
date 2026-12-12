@@ -41,7 +41,7 @@
 - 已经放在全局 store 或全局 hook 中的状态/动作，组件需要时直接使用对应 store/hook，不要为了“纯组件”层层透传 props；避免一个组件传递过多参数。
 - 全局组件、全局常量、全局配置等全局性质的内容不要作为 props 或参数层层传递；哪里需要就在哪里直接从对应全局入口获取。
 - 多个页面重复出现的 UI 副作用动作，例如复制文本并提示、下载并提示、统一确认弹窗，优先抽成 `packages/workbench/src/hooks/` 下的全局 hook；不要放进 store，除非它确实是需要共享/订阅的状态。
-- CLI 与桌面版是现行产品，分别在 `apps/cli/ui/src/` 和 `apps/desktop` 维护入口、路由、导航及产品页面；旧 Web 入口仍放在 `apps/web/src/`，但已停止更新。共用业务页面、布局、组件和 adapter 放在 `packages/workbench/src/`。CLI 不依赖 Web 的源码目录或构建产物；CLI 日常开发直接运行源码并支持热更新，不能要求先构建，发行时才打包界面。shared 继续保持纯数据与纯逻辑边界。
+- CLI 与桌面版是现行产品，分别在 `apps/cli/ui/src/` 和 `apps/desktop` 维护入口、路由、导航及产品页面。共用业务页面、布局、组件和 adapter 放在 `packages/workbench/src/`。CLI 日常开发直接运行源码并支持热更新，不能要求先构建，发行时才打包界面。shared 继续保持纯数据与纯逻辑边界。
 - 画布页面放在 `packages/workbench/src/pages/canvas/`，画布组件放在 `packages/workbench/src/components/canvas/`，画布状态放在 `packages/workbench/src/stores/canvas/`，画布工具函数放在 `packages/workbench/src/lib/canvas/`。
 - 页面按目录组织，例如 `packages/workbench/src/pages/image/index.tsx`；页面里只有一个主业务组件时直接写在对应页面入口中，不要单独拆 `Manager` 组件再传一堆 props。
 - 不要新增只做简单转发的组件，例如只 `return <X>{children}</X>` 或只换个名字透传 props；直接在使用处使用真实组件或把逻辑写进当前文件。
@@ -105,7 +105,7 @@
 
 ## 项目注意事项
 
-- 纯 Web 版（`apps/web`）已停止更新，不再新增 Web 专属功能、浏览器适配器或部署方式；CLI 和桌面版仍使用浏览器界面，不要因为停止 Web 版就删除通用的浏览器兼容代码。需要给客户看图或批注时，单独规划轻量分享页，不恢复整套 Web 工作台。
+- 纯 Web 版（`apps/web`）已移除，不再新增 Web 专属功能、浏览器适配器或部署方式；CLI 和桌面版仍使用浏览器界面，不要因为纯 Web 版移除就删除通用的浏览器兼容代码。需要给客户看图或批注时，单独规划轻量分享页，不恢复整套 Web 工作台。
 - 项目不考虑多人或多窗口协作，不引入 CRDT、Yjs 或为协作迁移画布状态权威；网页持有实时编辑状态，本地服务负责持久化，保留 MCP 网页/项目绑定。允许多个窗口打开，当前按最后保存的内容生效，不做覆盖拦截，不因其他窗口的普通保存弹出内容更新提示。
 - 内置视频脚本默认每种协议保留一个入口，文生、图生、首尾帧等在脚本内按模型与参考素材选择，不按模型版本或输入组合拆分卡片；编辑、延长等独立操作按用户明确需求提供。
 - 模型调用失败在网页与本地模式统一由 `packages/model-runtime/src/execute.ts` 的 `toModelError` 映射：尽可能展示上游原始报错，依次取模型服务的错误说明、纯文本响应、请求失败原因（如 `Network Error`、`Request failed with status code 502`），都拿不到时才按 shared 中的错误码显示固定提示，不再额外包装中文说明；本地程序的地址、堆栈与内部异常不展示，诊断写入私有日志。

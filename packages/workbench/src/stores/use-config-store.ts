@@ -44,8 +44,6 @@ export type AiConfig = {
     background: string;
     count: string;
     canvasImageCount: string;
-    proxyEnabled: boolean;
-    proxyUrl: string;
     autoFocusOnSelect: boolean;
     generationOptions: GenerationOptions;
 };
@@ -53,8 +51,6 @@ export type AiConfig = {
 export const CONFIG_STORE_KEY = "infinite-canvas-v1:ai_config_store";
 const GROUP_MODEL_SEPARATOR = "::";
 const OPENAI_BASE_URL = "https://api.openai.com";
-export const LOCAL_PROXY_PACKAGE = "@ztiffany95117/canvas-proxy";
-export const DEFAULT_LOCAL_PROXY_URL = "http://127.0.0.1:23210";
 
 export const defaultConfig: AiConfig = {
     channelMode: "local",
@@ -84,8 +80,6 @@ export const defaultConfig: AiConfig = {
     background: "",
     count: "1",
     canvasImageCount: "3",
-    proxyEnabled: false,
-    proxyUrl: DEFAULT_LOCAL_PROXY_URL,
     autoFocusOnSelect: false,
     generationOptions: defaultGenerationOptions,
 };
@@ -263,12 +257,6 @@ export function resolveModelRequestConfig(config: AiConfig, value: string, reque
         script: callScript.source,
         agentSettings: model!.agentSettings,
     };
-}
-
-export function normalizeLocalProxyUrl(value: string) {
-    const trimmed = value.trim().replace(/\/+$/, "");
-    if (!trimmed) return "";
-    return /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
 }
 
 export const channelWrites = createSettingsWriter(async (value: ModelChannel[]) => {

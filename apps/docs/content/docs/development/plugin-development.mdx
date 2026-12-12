@@ -98,7 +98,7 @@ export default {
 
 1. 复制 `plugins/template/` 为 `plugins/<插件id>/`，修改 `package.json` 的 `name`（如 `canvas-plugin-<插件id>`）、`plugin.json` 和 `GUIDE.md`。
 2. 在仓库根目录执行 `pnpm install`。
-3. 一个终端运行工作台：`pnpm dev`（CLI）或 `pnpm dev:web`（纯 Web）。
+3. 一个终端运行工作台：`pnpm dev`。
 4. 另一个终端运行 `pnpm --dir plugins/<插件id> dev`，监听源码并持续构建。
 5. 打开「设置 → 插件」启用插件；之后每次修改，点该插件行上的「重新加载」按钮（仅源码开发模式显示）查看效果。
 
