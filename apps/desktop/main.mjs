@@ -366,6 +366,7 @@ function openWorkbench(url) {
     const bounds = normalizeBounds(state.bounds);
     window = new BrowserWindow({
         title: "无限画布",
+        frame: false,
         ...(bounds ?? { width: 1280, height: 840 }),
         show: false,
         webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, preload: asset("workbench-preload.cjs") },
@@ -887,6 +888,24 @@ function registerIpc() {
         app.exit(0);
     });
     ipcMain.handle("settings:geocode", (_event, name) => geocodeCity(name));
+    ipcMain.handle("window:minimize", (event) => {
+        if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
+        window.minimize();
+    });
+    ipcMain.handle("window:toggle-maximize", (event) => {
+        if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
+        if (window.isMaximized()) window.unmaximize();
+        else window.maximize();
+        return window.isMaximized();
+    });
+    ipcMain.handle("window:close", (event) => {
+        if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
+        window.close();
+    });
+    ipcMain.handle("window:maximized", (event) => {
+        if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
+        return window.isMaximized();
+    });
     ipcMain.handle("folder:pick", async (event) => {
         if (!window || event.sender !== window.webContents) throw new Error("无效的窗口");
         const result = await dialog.showOpenDialog(window, { properties: ["openDirectory"], title: "选择文件夹" });

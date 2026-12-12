@@ -38,6 +38,9 @@ const RESIZE_HANDLES: [ResizeDir, string][] = [
 const MIN_WIDGET_WIDTH = 180;
 const MIN_WIDGET_HEIGHT = 140;
 
+/** 没有收拾过浮窗的项目只默认展开置物架，其余留在右侧图标条里，避免一打开画布就铺满浮窗。 */
+const DEFAULT_VISIBLE = new Set(["workdesk:shelf-widget"]);
+
 /** 窗口变窄时把浮窗留在可视区内（只影响显示，不改存储的位置）。 */
 function fitRect(rect: CanvasWidgetRect, size: { width: number; height: number }): CanvasWidgetRect {
     if (!size.width || !size.height) return rect;
@@ -165,12 +168,13 @@ export const CanvasPluginWidgets = memo(function CanvasPluginWidgets({ session }
     }), [drag, patch]);
 
     if (items.length === 0) return null;
-    const hidden = items.filter(({ entry }) => stored[entry.id]?.hidden);
+    const foldedOf = (id: string) => stored[id]?.hidden ?? !DEFAULT_VISIBLE.has(id);
+    const folded = items.filter(({ entry }) => foldedOf(entry.id));
 
     return <div ref={containerRef} className="pointer-events-none absolute inset-0 z-[60]">
         {items.map(({ ctx, item, entry }) => {
             const state = stored[entry.id];
-            if (state?.hidden) return null;
+            if (foldedOf(entry.id)) return null;
             if (item.dock === "bottom") {
                 return <section key={entry.id} data-widget-id={entry.id} data-widget-dock="bottom"
                     className="pointer-events-auto absolute bottom-[92px] w-fit max-w-[min(720px,calc(100%-40px))] overflow-hidden rounded-xl border px-2.5 py-1.5 shadow-xl"
@@ -183,8 +187,11 @@ export const CanvasPluginWidgets = memo(function CanvasPluginWidgets({ session }
             return <WidgetFrame key={entry.id} id={entry.id} title={item.title} icon={item.icon} rect={fitRect(state?.rect ?? item.defaultRect, size)}
                 theme={theme} ctx={ctx} Content={item.Content} callbacks={callbacks} />;
         })}
-        {hidden.length > 0 ? <div className="pointer-events-auto absolute right-3 top-16 flex flex-col gap-1">
-            {hidden.map(({ item, entry }) => <button key={entry.id} type="button" className="rounded-full border px-3 py-1 text-[12px] shadow" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border }} onClick={() => patch(entry.id, { hidden: false })}>显示「{item.title}」</button>)}
+        {folded.length > 0 ? <div className="pointer-events-auto absolute right-3 top-16 flex flex-col gap-1">
+            {folded.map(({ item, entry }) => <button key={entry.id} type="button" title={`显示「${item.title}」`} aria-label={`显示「${item.title}」`}
+                className="flex size-8 items-center justify-center rounded-lg border opacity-70 shadow transition hover:opacity-100"
+                style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
+                onClick={() => patch(entry.id, { hidden: false })}>{item.icon}</button>)}
         </div> : null}
     </div>;
 });

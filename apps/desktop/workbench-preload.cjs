@@ -1,5 +1,20 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
+contextBridge.exposeInMainWorld("desktopWindow", {
+    minimize() {
+        return ipcRenderer.invoke("window:minimize");
+    },
+    toggleMaximize() {
+        return ipcRenderer.invoke("window:toggle-maximize");
+    },
+    close() {
+        return ipcRenderer.invoke("window:close");
+    },
+    isMaximized() {
+        return ipcRenderer.invoke("window:maximized");
+    },
+});
+
 contextBridge.exposeInMainWorld("desktopFolders", {
     pick() {
         return ipcRenderer.invoke("folder:pick");
