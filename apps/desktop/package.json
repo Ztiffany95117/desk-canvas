@@ -7,6 +7,8 @@
   "main": "main.mjs",
   "scripts": {
     "dev": "electron .",
+    "predev": "node build-cad.mjs",
+    "build:cad": "node build-cad.mjs",
     "build": "pnpm --filter @ztiffany95117/desk-canvas build && node build.mjs"
   },
   "devDependencies": {

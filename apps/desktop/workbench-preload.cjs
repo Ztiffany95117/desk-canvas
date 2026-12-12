@@ -27,6 +27,15 @@ contextBridge.exposeInMainWorld("desktopFolders", {
     },
 });
 
+contextBridge.exposeInMainWorld("desktopCad", {
+    preview(input) {
+        return ipcRenderer.invoke("cad:preview", input);
+    },
+    openExternal(path) {
+        return ipcRenderer.invoke("cad:open-external", path);
+    },
+});
+
 contextBridge.exposeInMainWorld("desktopClipboard", {
     list(query, kind) {
         return ipcRenderer.invoke("clipboard:list", query, kind);
