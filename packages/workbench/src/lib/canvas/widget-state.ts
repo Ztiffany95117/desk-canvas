@@ -4,7 +4,8 @@ import type { CanvasWidgetRect } from "@infinite-canvas/plugin-sdk";
 export type CanvasWidgetState = { rect?: CanvasWidgetRect; hidden?: boolean };
 export type CanvasWidgetStates = Record<string, CanvasWidgetState>;
 
-const keyOf = (projectId: string) => `canvas-widgets:${projectId}`;
+const PREFIX = "canvas-widgets:v2:";
+const keyOf = (projectId: string) => `${PREFIX}${projectId}`;
 const EMPTY: CanvasWidgetStates = Object.freeze({});
 const listeners = new Map<string, Set<() => void>>();
 const cache = new Map<string, CanvasWidgetStates>();
@@ -75,8 +76,8 @@ export function useWidgetStates(projectId: string): CanvasWidgetStates {
 
 if (typeof window !== "undefined") {
     window.addEventListener("storage", (event) => {
-        if (!event.key || !event.key.startsWith("canvas-widgets:")) return;
-        const projectId = event.key.slice("canvas-widgets:".length);
+        if (!event.key || !event.key.startsWith(PREFIX)) return;
+        const projectId = event.key.slice(PREFIX.length);
         cache.delete(projectId);
         emit(listeners, projectId);
     });
