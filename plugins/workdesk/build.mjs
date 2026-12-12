@@ -1,6 +1,8 @@
-import { readFile, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildPlugin } from "@infinite-canvas/plugin-sdk/build";
 
 // mtext 渲染 worker 是自包含脚本，以字符串打进查看器懒加载块，运行时再转成 Blob URL。
@@ -20,6 +22,9 @@ const mtextWorker = {
 };
 
 // Windows 上把新产物 rename 到同名 generation 目录会 EPERM，构建前先清掉上一代。
+// dev server 会占用 public/plugins，先构建到临时目录，再复制回 public。
 const publicPlugins = new URL("../../packages/workbench/public/plugins/", import.meta.url);
+const staging = pathToFileURL((await mkdtemp(join(tmpdir(), "infinite-canvas-plugin-"))) + "/");
+await buildPlugin(import.meta.url, { publicDir: staging, clientPlugins: [mtextWorker] });
 await rm(new URL("workdesk/", publicPlugins), { recursive: true, force: true });
-await buildPlugin(import.meta.url, { publicDir: publicPlugins, clientPlugins: [mtextWorker] });
+await cp(fileURLToPath(new URL("workdesk/", staging)), fileURLToPath(new URL("workdesk/", publicPlugins)), { recursive: true });

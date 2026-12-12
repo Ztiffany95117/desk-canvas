@@ -71,7 +71,7 @@ export async function buildPlugin(metaUrl, overrides = {}) {
                 const currentPackage = await describe(JSON.parse(await readFile(join(root, "package.json"), "utf8")));
                 if (currentPackage.infiniteCanvas.id !== manifest.id || currentPackage.infiniteCanvas.client !== manifest.client) throw new Error("插件入口已修改，请重新启动插件构建。");
                 const target = join(publicDir, manifest.id);
-                const resources = [...new Set([...files, currentPackage.infiniteCanvas.icon, currentPackage.infiniteCanvas.readme].filter(Boolean))];
+                const resources = [...new Set([...files, manifest.client + ".files.json", currentPackage.infiniteCanvas.icon, currentPackage.infiniteCanvas.readme].filter(Boolean))];
                 const digest = createHash("sha256").update(JSON.stringify(currentPackage));
                 const contents = await Promise.all(resources.map(async file => [file, await readFile(join(root, file))]));
                 for (const [file, bytes] of contents) digest.update(file).update(createHash("sha256").update(bytes).digest());
