@@ -75,6 +75,7 @@ internal static class Installer
         {
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             Path.GetTempPath(),
+            AppDomain.CurrentDomain.BaseDirectory,
         })
         {
             try
@@ -131,7 +132,7 @@ internal static class Installer
         catch (Exception error)
         {
             Log("failed " + error);
-            if (silent) throw;
+            Environment.ExitCode = 1;
             MessageBox.Show("安装失败：" + error.Message, AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
